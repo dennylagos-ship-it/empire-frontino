@@ -38,6 +38,7 @@ export class SistemaCombate {
     this.particulas = [];
     this.bombardeosActivos = [];
     this.enfriamientoBombardeo = 0;
+    this.navegacion = null;
     this.barrasDom = new Map();
     this.partidaTerminada = false;
 
@@ -70,6 +71,10 @@ export class SistemaCombate {
     this._proy = new THREE.Vector3();
     this._pasoPuente = new THREE.Vector3();
     this._ejeY = new THREE.Vector3(0, 1, 0);
+  }
+
+  vincularNavegacion(navegacion) {
+    this.navegacion = navegacion;
   }
 
   /**
@@ -1019,20 +1024,51 @@ export class SistemaCombate {
 
   _moverHacia(unidad, destino, dt) {
     let metaActual = destino;
-    let usandoPuente = false;
+    let esWaypointIntermedio = false;
+
+    // Unidades aéreas (Cazas y Drones) omiten A* y vuelan en línea recta por encima de todo
     if (!unidad.esAerea) {
       if (destino === unidad.destino) {
         ajustarPuntoFueraDelAgua(destino, 0.8);
       }
-      usandoPuente = calcularObjetivoConPuente(unidad.posicion, destino, this._pasoPuente);
-      if (usandoPuente) metaActual = this._pasoPuente;
+
+      if (this.navegacion) {
+        const necesitaRuta =
+          !unidad.rutaWaypoints ||
+          unidad.rutaWaypoints.length === 0 ||
+          !unidad.rutaDestinoFinal ||
+          unidad.rutaDestinoFinal.distanceToSquared(destino) > 9.0 ||
+          unidad.rutaVersionMapa !== this.navegacion.versionMapa;
+
+        if (necesitaRuta) {
+          this.navegacion.asignarRutaUnidad(unidad, destino);
+        }
+
+        if (unidad.rutaWaypoints && unidad.rutaWaypoints.length > 0) {
+          metaActual = unidad.rutaWaypoints[0];
+          esWaypointIntermedio = unidad.rutaWaypoints.length > 1;
+        }
+      } else {
+        const usandoPuente = calcularObjetivoConPuente(unidad.posicion, destino, this._pasoPuente);
+        if (usandoPuente) {
+          metaActual = this._pasoPuente;
+          esWaypointIntermedio = true;
+        }
+      }
     }
 
     this._dir.subVectors(metaActual, unidad.posicion);
     this._dir.y = 0;
     const distancia = this._dir.length();
 
-    if (distancia <= 0.25) return !usandoPuente;
+    if (distancia <= (esWaypointIntermedio ? 1.25 : 0.25)) {
+      if (esWaypointIntermedio && unidad.rutaWaypoints?.length > 1) {
+        unidad.rutaWaypoints.shift();
+        return false;
+      }
+      unidad.rutaWaypoints = [];
+      return !esWaypointIntermedio;
+    }
 
     const paso = Math.min(distancia, unidad.velocidadMovimiento * dt);
     this._dir.normalize();
@@ -1042,6 +1078,24 @@ export class SistemaCombate {
       const bloqueador = this.gestorEntidades.aplicarColisionFortificaciones(unidad);
       if (bloqueador && bloqueador.bando !== unidad.bando) {
         unidad.objetivoAtaque = bloqueador;
+      }
+
+      // Seguro anti-atasco: si en 1.2s no avanzó al menos 0.5u, impulso lateral y recálculo A*
+      if (!unidad.antiAtascoPos) {
+        unidad.antiAtascoPos = unidad.posicion.clone();
+        unidad.antiAtascoTiempo = 0;
+      } else {
+        unidad.antiAtascoTiempo = (unidad.antiAtascoTiempo || 0) + dt;
+        if (unidad.antiAtascoTiempo >= 1.2) {
+          if (unidad.posicion.distanceTo(unidad.antiAtascoPos) < 0.5) {
+            const lado = Math.random() > 0.5 ? 1 : -1;
+            unidad.posicion.x += -this._dir.z * lado * 0.9;
+            unidad.posicion.z += this._dir.x * lado * 0.9;
+            this.navegacion?.asignarRutaUnidad(unidad, destino);
+          }
+          unidad.antiAtascoPos.copy(unidad.posicion);
+          unidad.antiAtascoTiempo = 0;
+        }
       }
     }
 
@@ -1057,7 +1111,11 @@ export class SistemaCombate {
       unidad.mesh.rotation.y = angObjetivo;
     }
 
-    return !usandoPuente && distancia - paso <= 0.25;
+    if (!esWaypointIntermedio && distancia - paso <= 0.25) {
+      unidad.rutaWaypoints = [];
+      return true;
+    }
+    return false;
   }
 
   _mirarHacia(unidad, punto) {

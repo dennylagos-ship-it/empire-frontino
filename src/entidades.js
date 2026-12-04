@@ -1630,6 +1630,11 @@ export class GestorEntidades {
     // Datos de decoración instanciada (árboles y rocas) sincronizable con la Niebla de Guerra
     this._decoracionInstanciada = null;
     this._matrizCero = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.navegacion = null;
+  }
+
+  vincularNavegacion(navegacion) {
+    this.navegacion = navegacion;
   }
 
   /**
@@ -1826,6 +1831,7 @@ export class GestorEntidades {
     etiquetarEntidad(grupo, entidad, true);
     this.escena.add(grupo);
     this.cuarteles.push(entidad);
+    this.navegacion?.actualizarMapaNavegacion();
 
     // Reemplazar Cuartel Época I por fortaleza militar real (Kenney Castle Kit)
     const colorBandoCuartel = esEnemigo ? 0xdc2626 : this.colorJugadorHex;
@@ -2044,6 +2050,7 @@ export class GestorEntidades {
     etiquetarEntidad(grupo, entidad, true);
     this.escena.add(grupo);
     this.fabricas.push(entidad);
+    this.navegacion?.actualizarMapaNavegacion();
 
     // Fábrica Pesada Época I: Taller de Asedio Medieval sólido (Castle Kit + Fantasy Town Kit)
     Promise.all([
@@ -2270,6 +2277,7 @@ export class GestorEntidades {
     etiquetarEntidad(grupo, entidad, true);
     this.escena.add(grupo);
     this.hangares.push(entidad);
+    this.navegacion?.actualizarMapaNavegacion();
 
     // Hangar Aéreo Época II: terminal moderna City Kit + vehículo de pista junto a la pista iluminada
     Promise.all([
@@ -2426,6 +2434,7 @@ export class GestorEntidades {
     etiquetarEntidad(grupo, entidad, true);
     this.escena.add(grupo);
     this.universidades.push(entidad);
+    this.navegacion?.actualizarMapaNavegacion();
 
     // Centro de Investigación Época I: Torre Académica Medieval (Castle Kit + Fantasy Town)
     Promise.all([
@@ -2636,6 +2645,7 @@ export class GestorEntidades {
     etiquetarEntidad(grupo, entidad, true);
     this.escena.add(grupo);
     this.torres.push(entidad);
+    this.navegacion?.actualizarMapaNavegacion();
 
     // Mejorar visualmente la Torre Época I con piezas modulares del Tower Defense Kit + Balista giratoria
     Promise.all([
@@ -2917,6 +2927,7 @@ export class GestorEntidades {
     this.escena.add(grupo);
     this.murallas.push(entidad);
     this.actualizarConexionesMurallas();
+    this.navegacion?.actualizarMapaNavegacion();
 
     // Vestir Época I con muralla de piedra medieval (solapada a 4.2u para evitar rendijas)
     clonarModeloGLB('castle/wall.glb', { anchoObjetivo: 4.25 })
@@ -3150,6 +3161,7 @@ export class GestorEntidades {
     etiquetarEntidad(grupo, entidad, true);
     this.escena.add(grupo);
     this.portones.push(entidad);
+    this.navegacion?.actualizarMapaNavegacion();
 
     // Vestir Portón Época I con arco real (gate.glb), reja levadiza (metal-gate.glb), torres laterales y banderines
     Promise.all([
@@ -3697,6 +3709,9 @@ export class GestorEntidades {
       progresoRecoleccion: 0,
       velocidadMovimiento: 5.2,
       faseAnimacion: Math.random() * Math.PI * 2,
+      rutaWaypoints: [],
+      antiAtascoPos: null,
+      antiAtascoTiempo: 0,
     };
 
     etiquetarEntidad(grupo, aldeano, true);
@@ -4591,6 +4606,10 @@ export class GestorEntidades {
       const idx = this.portones.indexOf(entidad);
       if (idx !== -1) this.portones.splice(idx, 1);
       this.actualizarConexionesMurallas();
+    }
+
+    if (entidad.esEdificio) {
+      this.navegacion?.actualizarMapaNavegacion();
     }
   }
 

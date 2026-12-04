@@ -45,6 +45,7 @@ export class SistemaEconomia {
     this.notificar = notificar;
     this.sistemaEpocas = null;
     this.combate = null;
+    this.navegacion = null;
     this._ultimoAvisoSinHierro = 0;
 
     this.alimento = 250;
@@ -75,6 +76,10 @@ export class SistemaEconomia {
 
   vincularCombate(combate) {
     this.combate = combate;
+  }
+
+  vincularNavegacion(navegacion) {
+    this.navegacion = navegacion;
   }
 
   obtenerPoblacionActual() {
@@ -1442,15 +1447,46 @@ export class SistemaEconomia {
 
   _moverHacia(aldeano, destino, dt) {
     ajustarPuntoFueraDelAgua(destino, 0.8);
-    const usandoPuente = calcularObjetivoConPuente(aldeano.posicion, destino, this._pasoPuente);
-    const metaActual = usandoPuente ? this._pasoPuente : destino;
+
+    // Pathfinding A* sobre la cuadrícula 4x4 (recalcula solo al cambiar destino o mapa)
+    let metaActual = destino;
+    let esWaypointIntermedio = false;
+
+    if (this.navegacion) {
+      const necesitaRuta =
+        !aldeano.rutaWaypoints ||
+        aldeano.rutaWaypoints.length === 0 ||
+        !aldeano.rutaDestinoFinal ||
+        aldeano.rutaDestinoFinal.distanceToSquared(destino) > 6.25 ||
+        aldeano.rutaVersionMapa !== this.navegacion.versionMapa;
+
+      if (necesitaRuta) {
+        this.navegacion.asignarRutaUnidad(aldeano, destino);
+      }
+
+      if (aldeano.rutaWaypoints && aldeano.rutaWaypoints.length > 0) {
+        metaActual = aldeano.rutaWaypoints[0];
+        esWaypointIntermedio = aldeano.rutaWaypoints.length > 1;
+      }
+    } else {
+      const usandoPuente = calcularObjetivoConPuente(aldeano.posicion, destino, this._pasoPuente);
+      if (usandoPuente) {
+        metaActual = this._pasoPuente;
+        esWaypointIntermedio = true;
+      }
+    }
 
     this._dir.subVectors(metaActual, aldeano.posicion);
     this._dir.y = 0;
     const distancia = this._dir.length();
 
-    if (distancia <= 0.2) {
-      return !usandoPuente;
+    if (distancia <= (esWaypointIntermedio ? 1.15 : 0.25)) {
+      if (esWaypointIntermedio && aldeano.rutaWaypoints?.length > 1) {
+        aldeano.rutaWaypoints.shift();
+        return false;
+      }
+      aldeano.rutaWaypoints = [];
+      return !esWaypointIntermedio;
     }
 
     const paso = Math.min(distancia, aldeano.velocidadMovimiento * dt);
@@ -1460,7 +1496,29 @@ export class SistemaEconomia {
     this.gestorEntidades.aplicarColisionFortificaciones(aldeano);
     aldeano.mesh.rotation.y = Math.atan2(this._dir.x, this._dir.z);
 
-    return !usandoPuente && distancia - paso <= 0.2;
+    // Seguro anti-atasco: si en 1.2s no avanzó al menos 0.5u, impulso lateral y recálculo A*
+    if (!aldeano.antiAtascoPos) {
+      aldeano.antiAtascoPos = aldeano.posicion.clone();
+      aldeano.antiAtascoTiempo = 0;
+    } else {
+      aldeano.antiAtascoTiempo = (aldeano.antiAtascoTiempo || 0) + dt;
+      if (aldeano.antiAtascoTiempo >= 1.2) {
+        if (aldeano.posicion.distanceTo(aldeano.antiAtascoPos) < 0.5) {
+          const lado = Math.random() > 0.5 ? 1 : -1;
+          aldeano.posicion.x += -this._dir.z * lado * 0.85;
+          aldeano.posicion.z += this._dir.x * lado * 0.85;
+          this.navegacion?.asignarRutaUnidad(aldeano, destino);
+        }
+        aldeano.antiAtascoPos.copy(aldeano.posicion);
+        aldeano.antiAtascoTiempo = 0;
+      }
+    }
+
+    if (!esWaypointIntermedio && distancia - paso <= 0.25) {
+      aldeano.rutaWaypoints = [];
+      return true;
+    }
+    return false;
   }
 
   _mirarHacia(aldeano, punto) {

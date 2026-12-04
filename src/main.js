@@ -7,6 +7,7 @@ import { SistemaIAEnemiga, DIFICULTADES } from './ia_enemiga.js';
 import { SistemaControles } from './controles.js';
 import { SistemaNiebla, MAPA_TAMANO, MAPA_HALF_EXTENT } from './niebla.js';
 import { SistemaAudio } from './audio.js';
+import { SistemaNavegacion } from './navegacion.js';
 import { MapaNature, BASE_JUGADOR, BASE_ENEMIGA, obtenerElevacionSuelo } from './mapa_nature.js';
 
 // ============================================================================
@@ -447,6 +448,7 @@ let combate = null;
 let iaEnemiga = null;
 let niebla = null;
 let mapaNature = null;
+let navegacion = null;
 let controles = null;
 let firmaUnidadesCache = '';
 
@@ -622,6 +624,7 @@ function limpiarSesionActual() {
   controles = null;
   niebla = null;
   mapaNature = null;
+  navegacion = null;
   iaEnemiga = null;
   combate = null;
   economia = null;
@@ -748,6 +751,12 @@ function iniciarNuevaPartida() {
 
   mapaNature = new MapaNature({ escena });
   mapaNature.construirTodo(gestorEntidades.recursos, false);
+
+  navegacion = new SistemaNavegacion({ gestorEntidades });
+  gestorEntidades.vincularNavegacion(navegacion);
+  economia.vincularNavegacion(navegacion);
+  combate.vincularNavegacion(navegacion);
+  navegacion.actualizarMapaNavegacion();
 
   niebla = new SistemaNiebla({
     escena,
