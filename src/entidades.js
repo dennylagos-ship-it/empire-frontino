@@ -4475,7 +4475,7 @@ export class GestorEntidades {
           for (const ch of modelo.children) ch.visible = false;
           const pivote = new THREE.Group();
           pivote.name = 'torretaGiratoria';
-          catMesh.rotation.y = Math.PI;
+          catMesh.rotation.y = Math.PI / 2;
           pivote.add(catMesh);
           modelo.add(pivote);
           grupo.userData.torreta = pivote;
