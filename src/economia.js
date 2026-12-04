@@ -1,0 +1,1495 @@
+import * as THREE from 'three';
+import { MAPA_LIMITE_JUGABLE } from './niebla.js';
+import { UNIDAD_EXPLORADOR, TECNOLOGIAS } from './epocas.js';
+import { calcularObjetivoConPuente, ajustarPuntoFueraDelAgua } from './mapa_nature.js';
+
+export const COSTE_ALDEANO_ALIMENTO = 50;
+export const TIEMPO_ENTRENAMIENTO_ALDEANO = 3.0;
+export const COSTE_EXPLORADOR_ALIMENTO = UNIDAD_EXPLORADOR.costeAlimento;
+export const CARGA_POR_VIAJE = 10;
+export const TIEMPO_RECOLECCION_BASE = 2.0;
+
+export const COSTE_CUARTEL_HIERRO = 100;
+export const TIEMPO_CONSTRUCCION_CUARTEL = 4.0;
+export const COSTE_FABRICA_HIERRO = 150;
+export const COSTE_FABRICA_ORO = 50;
+export const TIEMPO_CONSTRUCCION_FABRICA = 5.0;
+export const COSTE_HANGAR_HIERRO = 180;
+export const COSTE_HANGAR_ORO = 100;
+export const TIEMPO_CONSTRUCCION_HANGAR = 5.0;
+export const COSTE_UNIVERSIDAD_HIERRO = 140;
+export const COSTE_UNIVERSIDAD_ORO = 80;
+export const TIEMPO_CONSTRUCCION_UNIVERSIDAD = 5.0;
+export const COSTE_TORRE_HIERRO = 80;
+export const TIEMPO_CONSTRUCCION_TORRE = 3.5;
+export const COSTE_MURALLA_HIERRO = 25;
+export const TIEMPO_CONSTRUCCION_MURALLA = 2.0;
+export const COSTE_CONVERSION_PUERTA_HIERRO = 10;
+export const COSTE_PORTON_HIERRO = 60;
+export const TIEMPO_CONSTRUCCION_PORTON = 3.0;
+export const COSTE_MILITAR_ALIMENTO = 60;
+export const COSTE_MILITAR_HIERRO = 40;
+export const TIEMPO_ENTRENAMIENTO_MILITAR = 3.0;
+export const VELOCIDAD_REPARACION_HP = 15; // +15 HP por segundo por aldeano
+export const HP_POR_HIERRO_REPARACION = 20; // 1 de Hierro cada 20 HP reparados
+
+/**
+ * Gestiona recursos (Alimento, Hierro, Oro), recolección automática,
+ * construcción de edificios y producción de unidades y vehículos pesados.
+ */
+export class SistemaEconomia {
+  constructor({ gestorEntidades, audio, alDepositarRecurso, notificar }) {
+    this.gestorEntidades = gestorEntidades;
+    this.audio = audio;
+    this.alDepositarRecurso = alDepositarRecurso;
+    this.notificar = notificar;
+    this.sistemaEpocas = null;
+    this.combate = null;
+    this._ultimoAvisoSinHierro = 0;
+
+    this.alimento = 250;
+    this.hierro = 200;
+    this.oro = 50;
+    this.poblacionMax = 30;
+
+    // Cola de producción de aldeanos en el Centro Urbano
+    this.colaProduccion = [];
+
+    // Árbol de tecnologías permanentes del Centro de Investigación
+    this.tecnologias = {
+      herramientas: false,
+      balistica: false,
+      blindaje: false,
+    };
+    this.investigacionActiva = null; // { id, nombre, progreso, duracion, edificio }
+
+    // Vectores reutilizables
+    this._dir = new THREE.Vector3();
+    this._sep = new THREE.Vector3();
+    this._pasoPuente = new THREE.Vector3();
+  }
+
+  vincularSistemaEpocas(sistemaEpocas) {
+    this.sistemaEpocas = sistemaEpocas;
+  }
+
+  vincularCombate(combate) {
+    this.combate = combate;
+  }
+
+  obtenerPoblacionActual() {
+    const militaresJugador = this.gestorEntidades.unidadesMilitares.filter(
+      (u) => u.vivo && u.bando === 'jugador'
+    ).length;
+    return this.gestorEntidades.aldeanos.filter((a) => a.vivo).length + militaresJugador;
+  }
+
+  obtenerPoblacionReservada() {
+    let enColaEdificios = 0;
+    for (const c of this.gestorEntidades.cuarteles) {
+      if (c.vivo && c.bando === 'jugador') {
+        enColaEdificios += c.colaEntrenamiento.length;
+      }
+    }
+    for (const f of this.gestorEntidades.fabricas) {
+      if (f.vivo && f.bando === 'jugador') {
+        enColaEdificios += f.colaEntrenamiento.length;
+      }
+    }
+    for (const h of this.gestorEntidades.hangares) {
+      if (h.vivo && h.bando === 'jugador') {
+        enColaEdificios += h.colaEntrenamiento.length;
+      }
+    }
+    return this.obtenerPoblacionActual() + this.colaProduccion.length + enColaEdificios;
+  }
+
+  puedeEntrenarAldeano() {
+    return (
+      Boolean(this.gestorEntidades.centroUrbano?.vivo) &&
+      this.alimento >= COSTE_ALDEANO_ALIMENTO &&
+      this.obtenerPoblacionReservada() < this.poblacionMax
+    );
+  }
+
+  solicitarAldeano() {
+    if (!this.gestorEntidades.centroUrbano?.vivo) return false;
+
+    if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
+      this.notificar?.(
+        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        'error'
+      );
+      return false;
+    }
+
+    if (this.alimento < COSTE_ALDEANO_ALIMENTO) {
+      this.notificar?.(
+        `Alimento insuficiente: necesitas ${COSTE_ALDEANO_ALIMENTO} de Alimento.`,
+        'error'
+      );
+      return false;
+    }
+
+    this.alimento -= COSTE_ALDEANO_ALIMENTO;
+    this.colaProduccion.push({
+      tipo: 'aldeano',
+      nombreBase: 'Aldeano',
+      progreso: 0,
+      duracion: TIEMPO_ENTRENAMIENTO_ALDEANO,
+    });
+    return true;
+  }
+
+  puedeEntrenarExplorador() {
+    return (
+      Boolean(this.gestorEntidades.centroUrbano?.vivo) &&
+      this.alimento >= COSTE_EXPLORADOR_ALIMENTO &&
+      this.obtenerPoblacionReservada() < this.poblacionMax
+    );
+  }
+
+  solicitarExplorador() {
+    if (!this.gestorEntidades.centroUrbano?.vivo) return false;
+
+    if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
+      this.notificar?.(
+        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        'error'
+      );
+      return false;
+    }
+
+    if (this.alimento < COSTE_EXPLORADOR_ALIMENTO) {
+      this.notificar?.(
+        `Alimento insuficiente: necesitas ${COSTE_EXPLORADOR_ALIMENTO} de Alimento para un Explorador.`,
+        'error'
+      );
+      return false;
+    }
+
+    this.alimento -= COSTE_EXPLORADOR_ALIMENTO;
+    this.colaProduccion.push({
+      tipo: 'explorador',
+      nombreBase: UNIDAD_EXPLORADOR.nombreBase,
+      progreso: 0,
+      duracion: UNIDAD_EXPLORADOR.duracion,
+    });
+    return true;
+  }
+
+  obtenerProgresoEntrenamiento() {
+    if (this.colaProduccion.length === 0) return 0;
+    const actual = this.colaProduccion[0];
+    return Math.min(1, actual.progreso / actual.duracion);
+  }
+
+  // --- Construcción de Cuarteles y Torres de Vigilancia ---
+
+  puedeConstruirCuartel() {
+    return this.hierro >= COSTE_CUARTEL_HIERRO;
+  }
+
+  puedeConstruirTorre() {
+    return this.hierro >= COSTE_TORRE_HIERRO;
+  }
+
+  puedeConstruirMuralla() {
+    return this.hierro >= COSTE_MURALLA_HIERRO;
+  }
+
+  puedeConstruirPorton() {
+    return this.hierro >= COSTE_PORTON_HIERRO;
+  }
+
+  colocarYConstruirMuralla(aldeanos, punto, anguloY = 0) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+
+    if (this.hierro < COSTE_MURALLA_HIERRO) {
+      this.notificar?.(
+        `Hierro insuficiente: necesitas ${COSTE_MURALLA_HIERRO} de Hierro para una Muralla.`,
+        'error'
+      );
+      return null;
+    }
+
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 2.25, true)) {
+      this.notificar?.('No se puede construir la Muralla aquí: terreno ocupado o empinado.', 'error');
+      return null;
+    }
+
+    this.hierro -= COSTE_MURALLA_HIERRO;
+    const muralla = this.gestorEntidades.crearMuralla(punto.x, punto.z, anguloY, 'jugador', true);
+    this.ordenarConstruir(aldeanos, muralla);
+    return muralla;
+  }
+
+  /**
+   * Construye una hilera completa de murallas trazadas por arrastre en la rejilla 4x4.
+   */
+  colocarHileraMurallas(aldeanos, segmentos) {
+    if (!aldeanos || aldeanos.length === 0 || !segmentos || segmentos.length === 0) return [];
+
+    const validos = segmentos.filter((s) =>
+      this.gestorEntidades.posicionValidaParaEdificio(s.x, s.z, 1.9, true)
+    );
+    if (validos.length === 0) {
+      this.notificar?.('No se puede construir la hilera aquí: terreno ocupado o empinado.', 'error');
+      return [];
+    }
+
+    const costeTotal = validos.length * COSTE_MURALLA_HIERRO;
+    if (this.hierro < costeTotal) {
+      this.notificar?.(
+        `Hierro insuficiente: necesitas ${costeTotal} de Hierro para ${validos.length} tramos.`,
+        'error'
+      );
+      return [];
+    }
+
+    this.hierro -= costeTotal;
+    const creadas = [];
+    for (const s of validos) {
+      const m = this.gestorEntidades.crearMuralla(s.x, s.z, s.anguloY, 'jugador', true);
+      creadas.push(m);
+    }
+    this.gestorEntidades.actualizarConexionesMurallas();
+    this.ordenarConstruir(aldeanos, creadas[0]);
+    this.notificar?.(
+      `🧱 Hilera de ${creadas.length} ${creadas.length === 1 ? 'muralla' : 'murallas'} iniciada (-${costeTotal} Hierro).`,
+      'info'
+    );
+    return creadas;
+  }
+
+  /**
+   * Convierte un tramo recto de muralla ya construido en un Portón aliado por 10 de Hierro.
+   */
+  convertirMurallaEnPuerta(muralla) {
+    if (
+      !muralla ||
+      !muralla.vivo ||
+      muralla.bando !== 'jugador' ||
+      muralla.tipo !== 'muralla' ||
+      muralla.enConstruccion
+    ) {
+      return null;
+    }
+
+    if (this.hierro < COSTE_CONVERSION_PUERTA_HIERRO) {
+      this.notificar?.(
+        `Hierro insuficiente: necesitas ${COSTE_CONVERSION_PUERTA_HIERRO} de Hierro para convertir en Puerta.`,
+        'error'
+      );
+      return null;
+    }
+
+    this.hierro -= COSTE_CONVERSION_PUERTA_HIERRO;
+    const { x, z } = muralla.posicion;
+    const anguloY = muralla.anguloY || 0;
+    this.gestorEntidades.eliminarEntidad(muralla);
+
+    const porton = this.gestorEntidades.crearPorton(x, z, anguloY, 'jugador', false);
+    this.gestorEntidades.actualizarConexionesMurallas();
+    this.audio?.reproducirConstruccion();
+    this.notificar?.('🚪 Muralla convertida en Puerta de Castillo (-10 Hierro).', 'info');
+    return porton;
+  }
+
+  puedeDemolerEstructura(entidad) {
+    if (!entidad || !entidad.vivo || entidad.bando !== 'jugador' || !entidad.esEdificio) {
+      return false;
+    }
+    return entidad.tipo !== 'centro_urbano';
+  }
+
+  obtenerReembolsoDemolicion(entidad) {
+    const tabla = {
+      cuartel: { hierro: COSTE_CUARTEL_HIERRO, oro: 0, alimento: 0 },
+      fabrica: { hierro: COSTE_FABRICA_HIERRO, oro: COSTE_FABRICA_ORO, alimento: 0 },
+      hangar: { hierro: COSTE_HANGAR_HIERRO, oro: COSTE_HANGAR_ORO, alimento: 0 },
+      universidad: { hierro: COSTE_UNIVERSIDAD_HIERRO, oro: COSTE_UNIVERSIDAD_ORO, alimento: 0 },
+      torre: { hierro: COSTE_TORRE_HIERRO, oro: 0, alimento: 0 },
+      muralla: { hierro: COSTE_MURALLA_HIERRO, oro: 0, alimento: 0 },
+      porton: { hierro: COSTE_PORTON_HIERRO, oro: 0, alimento: 0 },
+    };
+    const base = tabla[entidad?.tipo] || { hierro: 0, oro: 0, alimento: 0 };
+    return {
+      hierro: Math.round(base.hierro * 0.5),
+      oro: Math.round(base.oro * 0.5),
+      alimento: Math.round(base.alimento * 0.5),
+    };
+  }
+
+  demolerEstructura(entidad) {
+    if (!this.puedeDemolerEstructura(entidad)) return false;
+
+    const reembolso = this.obtenerReembolsoDemolicion(entidad);
+    this.hierro += reembolso.hierro;
+    this.oro += reembolso.oro;
+    this.alimento += reembolso.alimento;
+
+    const pos = entidad.posicion.clone();
+    const nombre = entidad.nombre;
+    this.combate?.crearExplosionParticulas(pos, true, pos.y + 0.9);
+    this.audio?.reproducirExplosion(true);
+    this.gestorEntidades.eliminarEntidad(entidad);
+
+    const partes = [];
+    if (reembolso.hierro > 0) partes.push(`+${reembolso.hierro} Hierro`);
+    if (reembolso.oro > 0) partes.push(`+${reembolso.oro} Oro`);
+    if (reembolso.alimento > 0) partes.push(`+${reembolso.alimento} Alimento`);
+    this.notificar?.(
+      `💥 ${nombre} demolida (${partes.join(' · ') || 'sin reembolso'}).`,
+      'info'
+    );
+    return true;
+  }
+
+  colocarYConstruirPorton(aldeanos, punto, anguloY = 0) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+
+    if (this.hierro < COSTE_PORTON_HIERRO) {
+      this.notificar?.(
+        `Hierro insuficiente: necesitas ${COSTE_PORTON_HIERRO} de Hierro para un Portón de Castillo.`,
+        'error'
+      );
+      return null;
+    }
+
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 2.55, true)) {
+      this.notificar?.('No se puede construir el Portón aquí: terreno ocupado o empinado.', 'error');
+      return null;
+    }
+
+    this.hierro -= COSTE_PORTON_HIERRO;
+    const porton = this.gestorEntidades.crearPorton(punto.x, punto.z, anguloY, 'jugador', true);
+    this.ordenarConstruir(aldeanos, porton);
+    this.notificar?.('Construcción de Portón de Castillo iniciada (3 segundos).', 'info');
+    return porton;
+  }
+
+  puedeConstruirUniversidad() {
+    return this.hierro >= COSTE_UNIVERSIDAD_HIERRO && this.oro >= COSTE_UNIVERSIDAD_ORO;
+  }
+
+  colocarYConstruirUniversidad(aldeanos, punto) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+
+    if (this.hierro < COSTE_UNIVERSIDAD_HIERRO || this.oro < COSTE_UNIVERSIDAD_ORO) {
+      this.notificar?.(
+        `Recursos insuficientes: necesitas ${COSTE_UNIVERSIDAD_HIERRO} Hierro y ${COSTE_UNIVERSIDAD_ORO} Oro para el Centro de Investigación.`,
+        'error'
+      );
+      return null;
+    }
+
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 3.25)) {
+      this.notificar?.('No se puede construir aquí: el terreno está ocupado o fuera de límites.', 'error');
+      return null;
+    }
+
+    this.hierro -= COSTE_UNIVERSIDAD_HIERRO;
+    this.oro -= COSTE_UNIVERSIDAD_ORO;
+    const univ = this.gestorEntidades.crearCentroInvestigacion(punto.x, punto.z, 'jugador', true);
+    this.ordenarConstruir(aldeanos, univ);
+    this.notificar?.('Construcción de Centro de Investigación iniciada (5 segundos).', 'info');
+    return univ;
+  }
+
+  // --- Árbol de Tecnologías Permanentes ---
+
+  obtenerConteoTecnologias() {
+    return Object.values(this.tecnologias).filter(Boolean).length;
+  }
+
+  obtenerMultiplicadorRecoleccionTotal() {
+    const multEpoca = this.sistemaEpocas
+      ? this.sistemaEpocas.obtenerMultiplicadorRecoleccion()
+      : 1.0;
+    const multTech = this.tecnologias.herramientas ? 1.3 : 1.0;
+    return multEpoca * multTech;
+  }
+
+  obtenerCargaPorViaje() {
+    return this.tecnologias.herramientas ? 15 : CARGA_POR_VIAJE;
+  }
+
+  puedeInvestigarTecnologia(idTech, universidad) {
+    const tech = TECNOLOGIAS[idTech];
+    if (!tech || !universidad || !universidad.vivo || universidad.enConstruccion) return false;
+    if (this.tecnologias[idTech]) return false;
+    if (this.investigacionActiva) return false;
+    return (
+      this.alimento >= tech.costeAlimento &&
+      this.hierro >= tech.costeHierro &&
+      this.oro >= tech.costeOro
+    );
+  }
+
+  iniciarInvestigacionTecnologia(idTech, universidad) {
+    const tech = TECNOLOGIAS[idTech];
+    if (!tech || !universidad || !universidad.vivo) return false;
+    if (universidad.enConstruccion) {
+      this.notificar?.('El Centro de Investigación todavía está en construcción.', 'error');
+      return false;
+    }
+    if (this.tecnologias[idTech]) return false;
+    if (this.investigacionActiva) {
+      this.notificar?.(
+        `Ya estás investigando ${this.investigacionActiva.nombre}.`,
+        'error'
+      );
+      return false;
+    }
+
+    if (
+      this.alimento < tech.costeAlimento ||
+      this.hierro < tech.costeHierro ||
+      this.oro < tech.costeOro
+    ) {
+      this.notificar?.(
+        `Recursos insuficientes para investigar ${tech.nombre}.`,
+        'error'
+      );
+      return false;
+    }
+
+    this.alimento -= tech.costeAlimento;
+    this.hierro -= tech.costeHierro;
+    this.oro -= tech.costeOro;
+
+    this.investigacionActiva = {
+      id: tech.id,
+      nombre: tech.nombre,
+      progreso: 0,
+      duracion: tech.duracion,
+      edificio: universidad,
+    };
+    this.notificar?.(`Investigando ${tech.nombre} (6 segundos)...`, 'info');
+    return true;
+  }
+
+  obtenerProgresoInvestigacionTech() {
+    if (!this.investigacionActiva) return 0;
+    return Math.min(1, this.investigacionActiva.progreso / this.investigacionActiva.duracion);
+  }
+
+  puedeConstruirFabrica() {
+    return this.hierro >= COSTE_FABRICA_HIERRO && this.oro >= COSTE_FABRICA_ORO;
+  }
+
+  puedeConstruirHangar() {
+    return (
+      (this.sistemaEpocas?.epocaActual ?? 1) >= 2 &&
+      this.hierro >= COSTE_HANGAR_HIERRO &&
+      this.oro >= COSTE_HANGAR_ORO
+    );
+  }
+
+  colocarYConstruirHangar(aldeanos, punto) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+
+    if ((this.sistemaEpocas?.epocaActual ?? 1) < 2) {
+      this.notificar?.('Debes avanzar a Época II (Edad Moderna) para construir un Hangar Aéreo.', 'error');
+      return null;
+    }
+
+    if (this.hierro < COSTE_HANGAR_HIERRO || this.oro < COSTE_HANGAR_ORO) {
+      this.notificar?.(
+        `Recursos insuficientes: necesitas ${COSTE_HANGAR_HIERRO} Hierro y ${COSTE_HANGAR_ORO} Oro para el Hangar Aéreo.`,
+        'error'
+      );
+      return null;
+    }
+
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 3.45)) {
+      this.notificar?.('No se puede construir aquí: el terreno está ocupado o fuera de límites.', 'error');
+      return null;
+    }
+
+    this.hierro -= COSTE_HANGAR_HIERRO;
+    this.oro -= COSTE_HANGAR_ORO;
+    const hangar = this.gestorEntidades.crearHangarAereo(punto.x, punto.z, 'jugador', true);
+    this.ordenarConstruir(aldeanos, hangar);
+    this.notificar?.('Construcción de Hangar Aéreo iniciada (5 segundos).', 'info');
+    return hangar;
+  }
+
+  colocarYConstruirFabrica(aldeanos, punto) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+
+    if (this.hierro < COSTE_FABRICA_HIERRO || this.oro < COSTE_FABRICA_ORO) {
+      this.notificar?.(
+        `Recursos insuficientes: necesitas ${COSTE_FABRICA_HIERRO} Hierro y ${COSTE_FABRICA_ORO} Oro para la Fábrica Pesada.`,
+        'error'
+      );
+      return null;
+    }
+
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 3.2)) {
+      this.notificar?.('No se puede construir aquí: el terreno está ocupado o fuera de límites.', 'error');
+      return null;
+    }
+
+    this.hierro -= COSTE_FABRICA_HIERRO;
+    this.oro -= COSTE_FABRICA_ORO;
+    const fabrica = this.gestorEntidades.crearFabricaPesada(punto.x, punto.z, 'jugador', true);
+    this.ordenarConstruir(aldeanos, fabrica);
+    this.notificar?.('Construcción de Fábrica Pesada iniciada (5 segundos).', 'info');
+    return fabrica;
+  }
+
+  colocarYConstruirCuartel(aldeanos, punto) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+
+    if (this.hierro < COSTE_CUARTEL_HIERRO) {
+      this.notificar?.(
+        `Hierro insuficiente: necesitas ${COSTE_CUARTEL_HIERRO} de Hierro para construir un Cuartel.`,
+        'error'
+      );
+      return null;
+    }
+
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 2.7)) {
+      this.notificar?.('No se puede construir aquí: el terreno está ocupado o fuera de límites.', 'error');
+      return null;
+    }
+
+    this.hierro -= COSTE_CUARTEL_HIERRO;
+    const cuartel = this.gestorEntidades.crearCuartel(punto.x, punto.z, 'jugador', true);
+    this.ordenarConstruir(aldeanos, cuartel);
+    this.notificar?.('Construcción de Cuartel iniciada (4 segundos).', 'info');
+    return cuartel;
+  }
+
+  colocarYConstruirTorre(aldeanos, punto) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+
+    if (this.hierro < COSTE_TORRE_HIERRO) {
+      this.notificar?.(
+        `Hierro insuficiente: necesitas ${COSTE_TORRE_HIERRO} de Hierro para construir una Torre de Vigilancia.`,
+        'error'
+      );
+      return null;
+    }
+
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 1.9)) {
+      this.notificar?.('No se puede construir aquí: el terreno está ocupado o fuera de límites.', 'error');
+      return null;
+    }
+
+    this.hierro -= COSTE_TORRE_HIERRO;
+    const torre = this.gestorEntidades.crearTorreVigilancia(punto.x, punto.z, 'jugador', true);
+    this.ordenarConstruir(aldeanos, torre);
+    this.notificar?.('Construcción de Torre de Vigilancia iniciada (3.5 segundos).', 'info');
+    return torre;
+  }
+
+  ordenarConstruir(aldeanos, edificio) {
+    if (!aldeanos || aldeanos.length === 0 || !edificio || !edificio.vivo || !edificio.enConstruccion) {
+      return;
+    }
+
+    aldeanos.forEach((aldeano, idx) => {
+      if (!aldeano.vivo) return;
+      aldeano.recursoObjetivo = null;
+      aldeano.obraObjetivo = edificio;
+      aldeano.objetivoReparacion = null;
+      aldeano.progresoRecoleccion = 0;
+      aldeano.estado = 'yendo_a_construir';
+      aldeano.destino = this._calcularPuntoEnPerimetro(edificio, aldeano.posicion, idx);
+    });
+  }
+
+  esObjetivoReparable(entidad) {
+    if (!entidad || !entidad.vivo || entidad.bando !== 'jugador') return false;
+    if (entidad.enConstruccion) return false;
+    if (entidad.hp >= entidad.maxHp) return false;
+    if (entidad.esEdificio) return true;
+    return (
+      entidad.tipo === 'militar' &&
+      (Boolean(entidad.esPesada) ||
+        Boolean(entidad.esAerea) ||
+        entidad.subtipo === 'catapulta' ||
+        entidad.subtipo === 'tanque' ||
+        entidad.subtipo === 'mecha' ||
+        entidad.subtipo === 'caza' ||
+        entidad.subtipo === 'dron')
+    );
+  }
+
+  ordenarReparar(aldeanos, objetivo) {
+    if (!aldeanos || aldeanos.length === 0 || !this.esObjetivoReparable(objetivo)) {
+      return false;
+    }
+
+    if (this.hierro < 1) {
+      this.notificar?.(
+        'Hierro insuficiente para reparar (consume 1 de Hierro cada 20 HP).',
+        'error'
+      );
+      return false;
+    }
+
+    aldeanos.forEach((aldeano, idx) => {
+      if (!aldeano.vivo) return;
+      aldeano.recursoObjetivo = null;
+      aldeano.obraObjetivo = null;
+      aldeano.objetivoReparacion = objetivo;
+      aldeano.progresoRecoleccion = 0;
+      aldeano.temporizadorChispas = 0;
+      aldeano.estado = 'yendo_a_reparar';
+      aldeano.destino = this._calcularPuntoEnPerimetro(objetivo, aldeano.posicion, idx);
+    });
+    return true;
+  }
+
+  /**
+   * Detiene inmediatamente cualquier acción actual de los aldeanos (atajo tecla S).
+   */
+  detenerAldeanos(aldeanos) {
+    if (!aldeanos) return;
+    for (const a of aldeanos) {
+      if (!a.vivo) continue;
+      a.estado = 'inactivo';
+      a.destino = null;
+      a.recursoObjetivo = null;
+      a.obraObjetivo = null;
+      a.objetivoReparacion = null;
+      a.progresoRecoleccion = 0;
+      a.modelo.position.y = 0;
+      a.modelo.rotation.x = 0;
+    }
+  }
+
+  // --- Producción Militar en Cuarteles ---
+
+  puedeEntrenarMilitar(cuartel) {
+    if (!cuartel || !cuartel.vivo || cuartel.bando !== 'jugador' || cuartel.enConstruccion) {
+      return false;
+    }
+    const unidad = this.sistemaEpocas?.obtenerUnidadMilitarActual();
+    const costeAlimento = unidad?.costeAlimento ?? COSTE_MILITAR_ALIMENTO;
+    const costeHierro = unidad?.costeHierro ?? COSTE_MILITAR_HIERRO;
+
+    return (
+      this.alimento >= costeAlimento &&
+      this.hierro >= costeHierro &&
+      this.obtenerPoblacionReservada() < this.poblacionMax
+    );
+  }
+
+  solicitarUnidadMilitar(cuartel) {
+    if (!cuartel || !cuartel.vivo || cuartel.bando !== 'jugador') return false;
+    if (cuartel.enConstruccion) {
+      this.notificar?.('El Cuartel todavía está en construcción.', 'error');
+      return false;
+    }
+
+    if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
+      this.notificar?.(
+        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        'error'
+      );
+      return false;
+    }
+
+    const datos = this.sistemaEpocas.obtenerUnidadMilitarActual();
+    if (this.alimento < datos.costeAlimento || this.hierro < datos.costeHierro) {
+      this.notificar?.(
+        `Recursos insuficientes: necesitas ${datos.costeAlimento} Alimento y ${datos.costeHierro} Hierro.`,
+        'error'
+      );
+      return false;
+    }
+
+    this.alimento -= datos.costeAlimento;
+    this.hierro -= datos.costeHierro;
+    cuartel.colaEntrenamiento.push({
+      ...datos,
+      progreso: 0,
+    });
+    return true;
+  }
+
+  obtenerProgresoEntrenamientoCuartel(cuartel) {
+    if (!cuartel || cuartel.colaEntrenamiento.length === 0) return 0;
+    const actual = cuartel.colaEntrenamiento[0];
+    return Math.min(1, actual.progreso / actual.duracion);
+  }
+
+  // --- Producción Pesada en Fábricas ---
+
+  puedeEntrenarPesada(fabrica) {
+    if (!fabrica || !fabrica.vivo || fabrica.bando !== 'jugador' || fabrica.enConstruccion) {
+      return false;
+    }
+    const unidad = this.sistemaEpocas?.obtenerUnidadFabricaActual();
+    if (!unidad) return false;
+    return (
+      this.hierro >= unidad.costeHierro &&
+      this.oro >= unidad.costeOro &&
+      this.obtenerPoblacionReservada() < this.poblacionMax
+    );
+  }
+
+  solicitarUnidadPesada(fabrica) {
+    if (!fabrica || !fabrica.vivo || fabrica.bando !== 'jugador') return false;
+    if (fabrica.enConstruccion) {
+      this.notificar?.('La Fábrica Pesada todavía está en construcción.', 'error');
+      return false;
+    }
+
+    if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
+      this.notificar?.(
+        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        'error'
+      );
+      return false;
+    }
+
+    const datos = this.sistemaEpocas.obtenerUnidadFabricaActual();
+    if (this.hierro < datos.costeHierro || this.oro < datos.costeOro) {
+      this.notificar?.(
+        `Recursos insuficientes: necesitas ${datos.costeHierro} Hierro y ${datos.costeOro} Oro.`,
+        'error'
+      );
+      return false;
+    }
+
+    this.hierro -= datos.costeHierro;
+    this.oro -= datos.costeOro;
+    fabrica.colaEntrenamiento.push({
+      ...datos,
+      progreso: 0,
+    });
+    return true;
+  }
+
+  // --- Producción Aérea en Hangares ---
+
+  puedeEntrenarAerea(hangar) {
+    if (!hangar || !hangar.vivo || hangar.bando !== 'jugador' || hangar.enConstruccion) {
+      return false;
+    }
+    const unidad = this.sistemaEpocas?.obtenerUnidadHangarActual();
+    if (!unidad) return false;
+    return (
+      this.hierro >= unidad.costeHierro &&
+      this.oro >= unidad.costeOro &&
+      this.obtenerPoblacionReservada() < this.poblacionMax
+    );
+  }
+
+  solicitarUnidadAerea(hangar) {
+    if (!hangar || !hangar.vivo || hangar.bando !== 'jugador') return false;
+    if (hangar.enConstruccion) {
+      this.notificar?.('El Hangar Aéreo todavía está en construcción.', 'error');
+      return false;
+    }
+
+    if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
+      this.notificar?.(
+        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        'error'
+      );
+      return false;
+    }
+
+    const datos = this.sistemaEpocas?.obtenerUnidadHangarActual();
+    if (!datos) {
+      this.notificar?.('Necesitas Época II o superior para entrenar unidades aéreas.', 'error');
+      return false;
+    }
+
+    if (this.hierro < datos.costeHierro || this.oro < datos.costeOro) {
+      this.notificar?.(
+        `Recursos insuficientes: necesitas ${datos.costeHierro} Hierro y ${datos.costeOro} Oro.`,
+        'error'
+      );
+      return false;
+    }
+
+    this.hierro -= datos.costeHierro;
+    this.oro -= datos.costeOro;
+    hangar.colaEntrenamiento.push({
+      ...datos,
+      progreso: 0,
+    });
+    return true;
+  }
+
+  // --- Órdenes de Aldeanos ---
+
+  ordenarMoverIndividual(aldeano, puntoDestino) {
+    if (!aldeano || !aldeano.vivo) return;
+    aldeano.recursoObjetivo = null;
+    aldeano.obraObjetivo = null;
+    aldeano.objetivoReparacion = null;
+    aldeano.progresoRecoleccion = 0;
+    aldeano.estado = 'moviendose';
+    aldeano.destino = new THREE.Vector3(
+      THREE.MathUtils.clamp(puntoDestino.x, -MAPA_LIMITE_JUGABLE, MAPA_LIMITE_JUGABLE),
+      0,
+      THREE.MathUtils.clamp(puntoDestino.z, -MAPA_LIMITE_JUGABLE, MAPA_LIMITE_JUGABLE)
+    );
+  }
+
+  ordenarMover(aldeanos, puntoDestino) {
+    if (!aldeanos || aldeanos.length === 0) return;
+
+    const total = aldeanos.length;
+    const columnas = Math.ceil(Math.sqrt(total));
+    const espaciado = 1.45;
+
+    aldeanos.forEach((aldeano, idx) => {
+      let offsetX = 0;
+      let offsetZ = 0;
+      if (total > 1) {
+        const fila = Math.floor(idx / columnas);
+        const col = idx % columnas;
+        offsetX = (col - (columnas - 1) / 2) * espaciado;
+        offsetZ = (fila - (Math.ceil(total / columnas) - 1) / 2) * espaciado;
+      }
+
+      aldeano.recursoObjetivo = null;
+      aldeano.obraObjetivo = null;
+      aldeano.objetivoReparacion = null;
+      aldeano.progresoRecoleccion = 0;
+      aldeano.estado = 'moviendose';
+      aldeano.destino = new THREE.Vector3(
+        THREE.MathUtils.clamp(puntoDestino.x + offsetX, -MAPA_LIMITE_JUGABLE, MAPA_LIMITE_JUGABLE),
+        0,
+        THREE.MathUtils.clamp(puntoDestino.z + offsetZ, -MAPA_LIMITE_JUGABLE, MAPA_LIMITE_JUGABLE)
+      );
+    });
+  }
+
+  ordenarRecolectar(aldeanos, nodoRecurso) {
+    if (!aldeanos || aldeanos.length === 0 || !nodoRecurso) return;
+
+    aldeanos.forEach((aldeano, idx) => {
+      aldeano.recursoObjetivo = nodoRecurso;
+      aldeano.obraObjetivo = null;
+      aldeano.objetivoReparacion = null;
+      aldeano.progresoRecoleccion = 0;
+
+      if (
+        aldeano.cantidadCarga > 0 &&
+        aldeano.tipoCarga === nodoRecurso.tipoRecurso &&
+        this.gestorEntidades.centroUrbano?.vivo
+      ) {
+        aldeano.estado = 'regresando';
+        aldeano.destino = this._calcularPuntoEnPerimetro(
+          this.gestorEntidades.centroUrbano,
+          aldeano.posicion,
+          idx
+        );
+      } else {
+        if (aldeano.tipoCarga !== nodoRecurso.tipoRecurso) {
+          aldeano.cantidadCarga = 0;
+          aldeano.tipoCarga = null;
+          aldeano.paqueteCarga.visible = false;
+        }
+        aldeano.estado = 'yendo_a_recurso';
+        aldeano.destino = this._calcularPuntoEnPerimetro(nodoRecurso, aldeano.posicion, idx);
+      }
+    });
+  }
+
+  _calcularPuntoEnPerimetro(objetivo, desdePosicion, desfaseIndice = 0) {
+    const dx = desdePosicion.x - objetivo.posicion.x;
+    const dz = desdePosicion.z - objetivo.posicion.z;
+    let angulo = Math.atan2(dz, dx);
+    if (dx * dx + dz * dz < 0.01) {
+      angulo = desfaseIndice * 0.9;
+    } else if (desfaseIndice > 0) {
+      angulo += ((desfaseIndice % 5) - 2) * 0.22;
+    }
+
+    const distancia = objetivo.radio + 0.65;
+    return new THREE.Vector3(
+      objetivo.posicion.x + Math.cos(angulo) * distancia,
+      0,
+      objetivo.posicion.z + Math.sin(angulo) * distancia
+    );
+  }
+
+  obtenerEtiquetaEstado(unidad) {
+    if (unidad.tipo === 'militar') {
+      switch (unidad.estado) {
+        case 'atacando':
+          return 'En Combate';
+        case 'ataque_movimiento':
+          return 'Avanzando al Ataque';
+        case 'moviendose':
+          return 'Moviéndose';
+        default:
+          return 'En Guardia';
+      }
+    }
+
+    switch (unidad.estado) {
+      case 'moviendose':
+        return 'Moviéndose';
+      case 'yendo_a_reparar':
+      case 'reparando':
+        return 'Reparando';
+      case 'yendo_a_construir':
+      case 'construyendo':
+        if (unidad.obraObjetivo?.tipo === 'torre') return 'Construyendo Torre';
+        if (unidad.obraObjetivo?.tipo === 'muralla') return 'Construyendo Muralla';
+        if (unidad.obraObjetivo?.tipo === 'porton') return 'Construyendo Portón';
+        if (unidad.obraObjetivo?.tipo === 'fabrica') return 'Construyendo Fábrica';
+        if (unidad.obraObjetivo?.tipo === 'hangar') return 'Construyendo Hangar';
+        if (unidad.obraObjetivo?.tipo === 'universidad') return 'Construyendo Universidad';
+        return 'Construyendo Cuartel';
+      case 'yendo_a_recurso':
+      case 'recolectando':
+        if (unidad.recursoObjetivo?.tipoRecurso === 'oro') return 'Recolectando Oro';
+        return unidad.recursoObjetivo?.tipoRecurso === 'hierro'
+          ? 'Recolectando Hierro'
+          : 'Recolectando Alimento';
+      case 'regresando':
+        if (unidad.tipoCarga === 'oro') return 'Recolectando Oro';
+        return unidad.tipoCarga === 'hierro'
+          ? 'Recolectando Hierro'
+          : 'Recolectando Alimento';
+      case 'inactivo':
+      default:
+        return 'Inactivo';
+    }
+  }
+
+  actualizar(dt) {
+    this._regenerarNodosRecursos(dt);
+    this._actualizarProduccionAldeanos(dt);
+    this._actualizarProduccionCuarteles(dt);
+    this._actualizarProduccionFabricas(dt);
+    this._actualizarProduccionHangares(dt);
+    this._actualizarInvestigacionTecnologica(dt);
+    this._actualizarAldeanos(dt);
+  }
+
+  _actualizarInvestigacionTecnologica(dt) {
+    if (!this.investigacionActiva) return;
+    if (!this.investigacionActiva.edificio?.vivo) {
+      // Si destruyen el Centro de Investigación durante la investigación, se cancela
+      this.investigacionActiva = null;
+      return;
+    }
+
+    this.investigacionActiva.progreso += dt;
+    if (this.investigacionActiva.progreso >= this.investigacionActiva.duracion) {
+      const { id, nombre } = this.investigacionActiva;
+      this.investigacionActiva = null;
+      this.tecnologias[id] = true;
+
+      this.gestorEntidades.aplicarMejoraTecnologica(id);
+      this.audio?.reproducirLogroTecnologia();
+
+      const detalle =
+        id === 'herramientas'
+          ? 'Aldeanos +30% más rápidos y +15 por viaje.'
+          : id === 'balistica'
+          ? 'Todas las unidades militares y Torres +25% de daño.'
+          : 'Todas las unidades militares y edificios +25% de HP.';
+      this.notificar?.(`✅ Tecnología completada: ${nombre}. ${detalle}`, 'epoch');
+    }
+  }
+
+  /**
+   * Regenera suavemente las reservas abundantes de granjas y minas para partidas largas.
+   */
+  _regenerarNodosRecursos(dt) {
+    for (const r of this.gestorEntidades.recursos) {
+      if (typeof r.reserva === 'number' && r.reserva < r.reservaMax) {
+        r.reserva = Math.min(r.reservaMax, r.reserva + (r.tasaRegeneracion || 1.5) * dt);
+      }
+    }
+  }
+
+  _actualizarProduccionAldeanos(dt) {
+    if (!this.gestorEntidades.centroUrbano?.vivo) {
+      this.colaProduccion.length = 0;
+      return;
+    }
+    if (this.colaProduccion.length === 0) return;
+
+    const item = this.colaProduccion[0];
+    item.progreso += dt;
+
+    if (item.progreso >= item.duracion) {
+      this.colaProduccion.shift();
+      const puntoSpawn = this.gestorEntidades.obtenerPuntoSpawnCentroUrbano();
+      if (item.tipo === 'explorador') {
+        const explorador = this.gestorEntidades.crearUnidadMilitar(puntoSpawn.x, puntoSpawn.z, {
+          bando: 'jugador',
+          ...UNIDAD_EXPLORADOR,
+        });
+        this.notificar?.(`${explorador.nombre} listo para explorar el mapa.`, 'info');
+      } else {
+        const nuevoAldeano = this.gestorEntidades.crearAldeano(puntoSpawn.x, puntoSpawn.z);
+        this.notificar?.(`${nuevoAldeano.nombre} listo en el Centro Urbano.`, 'info');
+      }
+    }
+  }
+
+  _actualizarProduccionCuarteles(dt) {
+    for (const cuartel of this.gestorEntidades.cuarteles) {
+      if (!cuartel.vivo || cuartel.bando !== 'jugador' || cuartel.enConstruccion) continue;
+      if (cuartel.colaEntrenamiento.length === 0) continue;
+
+      const item = cuartel.colaEntrenamiento[0];
+      item.progreso += dt;
+
+      if (item.progreso >= item.duracion) {
+        cuartel.colaEntrenamiento.shift();
+        const puntoSpawn = this.gestorEntidades.obtenerPuntoSpawnEdificio(
+          cuartel,
+          this.gestorEntidades.unidadesMilitares.length
+        );
+        const tropa = this.gestorEntidades.crearUnidadMilitar(puntoSpawn.x, puntoSpawn.z, {
+          bando: 'jugador',
+          subtipo: item.subtipo,
+          nombreBase: item.nombreBase,
+          hp: item.hp,
+          dano: item.dano,
+          rangoAtaque: item.rangoAtaque,
+          rangoVision: item.rangoVision,
+          radioVisionNiebla: item.radioVisionNiebla,
+          velocidadMovimiento: item.velocidadMovimiento,
+          cadenciaAtaque: item.cadenciaAtaque,
+        });
+        this.notificar?.(`${tropa.nombre} desplegado desde ${cuartel.nombre}.`, 'info');
+      }
+    }
+  }
+
+  _actualizarProduccionFabricas(dt) {
+    for (const fabrica of this.gestorEntidades.fabricas) {
+      if (!fabrica.vivo || fabrica.bando !== 'jugador' || fabrica.enConstruccion) continue;
+      if (fabrica.colaEntrenamiento.length === 0) continue;
+
+      const item = fabrica.colaEntrenamiento[0];
+      item.progreso += dt;
+
+      if (item.progreso >= item.duracion) {
+        fabrica.colaEntrenamiento.shift();
+        const puntoSpawn = this.gestorEntidades.obtenerPuntoSpawnEdificio(
+          fabrica,
+          this.gestorEntidades.unidadesMilitares.length
+        );
+        const unidadPesada = this.gestorEntidades.crearUnidadMilitar(puntoSpawn.x, puntoSpawn.z, {
+          bando: 'jugador',
+          subtipo: item.subtipo,
+          nombreBase: item.nombreBase,
+          hp: item.hp,
+          dano: item.dano,
+          rangoAtaque: item.rangoAtaque,
+          rangoVision: item.rangoVision,
+          radioVisionNiebla: item.radioVisionNiebla,
+          velocidadMovimiento: item.velocidadMovimiento,
+          cadenciaAtaque: item.cadenciaAtaque,
+          esPesada: true,
+        });
+        this.audio?.reproducirConstruccion();
+        this.notificar?.(`${unidadPesada.nombre} desplegado desde ${fabrica.nombre}.`, 'info');
+      }
+    }
+  }
+
+  _actualizarProduccionHangares(dt) {
+    for (const hangar of this.gestorEntidades.hangares) {
+      if (!hangar.vivo || hangar.bando !== 'jugador' || hangar.enConstruccion) continue;
+      if (hangar.colaEntrenamiento.length === 0) continue;
+
+      const item = hangar.colaEntrenamiento[0];
+      item.progreso += dt;
+
+      if (item.progreso >= item.duracion) {
+        hangar.colaEntrenamiento.shift();
+        const puntoSpawn = this.gestorEntidades.obtenerPuntoSpawnEdificio(
+          hangar,
+          this.gestorEntidades.unidadesMilitares.length
+        );
+        const aeronave = this.gestorEntidades.crearUnidadMilitar(puntoSpawn.x, puntoSpawn.z, {
+          bando: 'jugador',
+          subtipo: item.subtipo,
+          nombreBase: item.nombreBase,
+          hp: item.hp,
+          dano: item.dano,
+          rangoAtaque: item.rangoAtaque,
+          rangoVision: item.rangoVision,
+          radioVisionNiebla: item.radioVisionNiebla,
+          velocidadMovimiento: item.velocidadMovimiento,
+          cadenciaAtaque: item.cadenciaAtaque,
+          esAerea: true,
+        });
+        this.audio?.reproducirConstruccion();
+        this.notificar?.(`${aeronave.nombre} ha despegado desde ${hangar.nombre}.`, 'info');
+      }
+    }
+  }
+
+  _actualizarAldeanos(dt) {
+    const aldeanos = this.gestorEntidades.aldeanos;
+    const centroUrbano = this.gestorEntidades.centroUrbano;
+    const multiplicadorRecoleccion = this.obtenerMultiplicadorRecoleccionTotal();
+    const cargaViaje = this.obtenerCargaPorViaje();
+
+    // Agrupar aldeanos que están construyendo cada obra para calcular bonificación colaborativa
+    const constructoresPorObra = new Map();
+
+    for (let i = 0; i < aldeanos.length; i++) {
+      const a = aldeanos[i];
+      if (!a.vivo) continue;
+
+      a.enMovimiento = false;
+
+      if (a.estado === 'inactivo') {
+        continue;
+      }
+
+      if (
+        a.estado === 'moviendose' ||
+        a.estado === 'yendo_a_recurso' ||
+        a.estado === 'regresando' ||
+        a.estado === 'yendo_a_construir' ||
+        a.estado === 'yendo_a_reparar'
+      ) {
+        if (!a.destino) {
+          a.estado = 'inactivo';
+          continue;
+        }
+
+        if (a.estado === 'yendo_a_construir') {
+          if (!a.obraObjetivo || !a.obraObjetivo.vivo || !a.obraObjetivo.enConstruccion) {
+            a.obraObjetivo = null;
+            a.estado = 'inactivo';
+            a.destino = null;
+            continue;
+          }
+        } else if (a.estado === 'yendo_a_reparar') {
+          const objRep = a.objetivoReparacion;
+          if (!objRep || !objRep.vivo || objRep.hp >= objRep.maxHp) {
+            a.objetivoReparacion = null;
+            a.estado = 'inactivo';
+            a.destino = null;
+            continue;
+          }
+          // Si es una unidad mecánica en movimiento, seguir su perímetro
+          if (!objRep.esEdificio) {
+            a.destino = this._calcularPuntoEnPerimetro(objRep, a.posicion, i);
+          }
+        }
+
+        const llego = this._moverHacia(a, a.destino, dt);
+        a.enMovimiento = !llego;
+
+        if (a.estado === 'moviendose' && llego) {
+          a.estado = 'inactivo';
+          a.destino = null;
+        } else if (a.estado === 'yendo_a_reparar' && a.objetivoReparacion) {
+          const objRep = a.objetivoReparacion;
+          const distRep = Math.hypot(
+            a.posicion.x - objRep.posicion.x,
+            a.posicion.z - objRep.posicion.z
+          );
+          if (llego || distRep <= (objRep.radio || 1.2) + 1.35) {
+            a.estado = 'reparando';
+            a.enMovimiento = false;
+            a.destino = null;
+            this._mirarHacia(a, objRep.posicion);
+          }
+        } else if (a.estado === 'yendo_a_construir' && a.obraObjetivo) {
+          const distObra = a.posicion.distanceTo(a.obraObjetivo.posicion);
+          if (llego || distObra <= a.obraObjetivo.radio + 0.95) {
+            a.estado = 'construyendo';
+            a.enMovimiento = false;
+            a.destino = null;
+            this._mirarHacia(a, a.obraObjetivo.posicion);
+          }
+        } else if (a.estado === 'yendo_a_recurso' && a.recursoObjetivo) {
+          const distCentro = a.posicion.distanceTo(a.recursoObjetivo.posicion);
+          if (llego || distCentro <= a.recursoObjetivo.radio + 0.9) {
+            a.estado = 'recolectando';
+            a.enMovimiento = false;
+            a.progresoRecoleccion = 0;
+            a.destino = null;
+            this._mirarHacia(a, a.recursoObjetivo.posicion);
+          }
+        } else if (a.estado === 'regresando') {
+          if (!centroUrbano || !centroUrbano.vivo) {
+            a.estado = 'inactivo';
+            a.enMovimiento = false;
+            a.destino = null;
+            continue;
+          }
+          const distTC = a.posicion.distanceTo(centroUrbano.posicion);
+          if (llego || distTC <= centroUrbano.radio + 0.95) {
+            if (a.cantidadCarga > 0 && a.tipoCarga) {
+              if (a.tipoCarga === 'alimento') {
+                this.alimento += a.cantidadCarga;
+              } else if (a.tipoCarga === 'hierro') {
+                this.hierro += a.cantidadCarga;
+              } else if (a.tipoCarga === 'oro') {
+                this.oro += a.cantidadCarga;
+              }
+              this.audio?.reproducirDeposito(a.tipoCarga);
+              this.alDepositarRecurso?.(a.tipoCarga, a.cantidadCarga, centroUrbano.posicion);
+            }
+
+            a.cantidadCarga = 0;
+            a.tipoCarga = null;
+            a.paqueteCarga.visible = false;
+
+            if (a.recursoObjetivo) {
+              a.estado = 'yendo_a_recurso';
+              a.destino = this._calcularPuntoEnPerimetro(a.recursoObjetivo, a.posicion, i);
+            } else {
+              a.estado = 'inactivo';
+              a.destino = null;
+            }
+          }
+        }
+      } else if (a.estado === 'reparando') {
+        const objRep = a.objetivoReparacion;
+        if (!objRep || !objRep.vivo || objRep.hp >= objRep.maxHp) {
+          a.objetivoReparacion = null;
+          a.estado = 'inactivo';
+          a.modelo.rotation.x = 0;
+          a.modelo.position.y = 0;
+          continue;
+        }
+
+        const distRep = Math.hypot(
+          a.posicion.x - objRep.posicion.x,
+          a.posicion.z - objRep.posicion.z
+        );
+        if (distRep > (objRep.radio || 1.2) + 2.3) {
+          a.estado = 'yendo_a_reparar';
+          a.destino = this._calcularPuntoEnPerimetro(objRep, a.posicion, i);
+          continue;
+        }
+
+        this._mirarHacia(a, objRep.posicion);
+
+        const curacion = Math.min(objRep.maxHp - objRep.hp, VELOCIDAD_REPARACION_HP * dt);
+        a.hpReparadoAcumulado = a.hpReparadoAcumulado || 0;
+
+        if (this.hierro <= 0 && a.hpReparadoAcumulado + curacion >= HP_POR_HIERRO_REPARACION) {
+          const ahora = performance.now();
+          if (ahora - this._ultimoAvisoSinHierro > 3000) {
+            this._ultimoAvisoSinHierro = ahora;
+            this.notificar?.('Sin Hierro suficiente para continuar la reparación.', 'error');
+          }
+          a.objetivoReparacion = null;
+          a.estado = 'inactivo';
+          continue;
+        }
+
+        objRep.hp = Math.min(objRep.maxHp, objRep.hp + curacion);
+        a.hpReparadoAcumulado += curacion;
+
+        while (a.hpReparadoAcumulado >= HP_POR_HIERRO_REPARACION) {
+          if (this.hierro > 0) {
+            this.hierro -= 1;
+          }
+          a.hpReparadoAcumulado -= HP_POR_HIERRO_REPARACION;
+        }
+
+        // Chispas amarillas de soldadura/reparación
+        a.temporizadorChispas = (a.temporizadorChispas || 0) + dt;
+        if (a.temporizadorChispas >= 0.24) {
+          a.temporizadorChispas = 0;
+          const posChispa = a.posicion.clone().lerp(objRep.posicion, 0.55);
+          posChispa.y =
+            Math.max(a.posicion.y, objRep.posicion.y) +
+            (objRep.esAerea ? Math.min(2.6, (objRep.alturaVuelo || 4) * 0.45) : 1.15);
+          this.combate?.crearChispasImpacto(posChispa, 0xfacc15);
+        }
+
+        if (objRep.hp >= objRep.maxHp) {
+          objRep.hp = objRep.maxHp;
+          a.objetivoReparacion = null;
+          a.estado = 'inactivo';
+          a.modelo.rotation.x = 0;
+          a.modelo.position.y = 0;
+          this.gestorEntidades.crearPulsoImpacto(objRep.posicion, 0x4ade80, 2.2, 0.45);
+          this.notificar?.(`🔧 ${objRep.nombre} reparado al 100%.`, 'info');
+        }
+      } else if (a.estado === 'construyendo') {
+        const obra = a.obraObjetivo;
+        if (!obra || !obra.vivo || !obra.enConstruccion) {
+          a.obraObjetivo = null;
+          a.estado = 'inactivo';
+          continue;
+        }
+
+        this._mirarHacia(a, obra.posicion);
+
+        if (!constructoresPorObra.has(obra)) {
+          constructoresPorObra.set(obra, []);
+        }
+        constructoresPorObra.get(obra).push(a);
+      } else if (a.estado === 'recolectando') {
+        if (!a.recursoObjetivo) {
+          a.estado = 'inactivo';
+          continue;
+        }
+
+        this._mirarHacia(a, a.recursoObjetivo.posicion);
+
+        a.progresoRecoleccion += dt * multiplicadorRecoleccion;
+
+        if (a.progresoRecoleccion >= TIEMPO_RECOLECCION_BASE) {
+          a.progresoRecoleccion = 0;
+
+          a.cantidadCarga = cargaViaje;
+          a.tipoCarga = a.recursoObjetivo.tipoRecurso;
+          if (typeof a.recursoObjetivo.reserva === 'number') {
+            a.recursoObjetivo.reserva = Math.max(10, a.recursoObjetivo.reserva - cargaViaje);
+          }
+
+          a.paqueteCarga.visible = true;
+          a.paqueteCarga.material.color.setHex(
+            a.tipoCarga === 'oro' ? 0xf59e0b : a.tipoCarga === 'hierro' ? 0x93c5fd : 0xfde047
+          );
+
+          if (centroUrbano?.vivo) {
+            a.estado = 'regresando';
+            a.destino = this._calcularPuntoEnPerimetro(centroUrbano, a.posicion, i);
+          } else {
+            a.estado = 'inactivo';
+          }
+        }
+      }
+    }
+
+    // Avanzar construcción de cada edificio (Cuartel o Torre de Vigilancia)
+    for (const [obra, constructores] of constructoresPorObra.entries()) {
+      const factorVelocidad = 1 + (constructores.length - 1) * 0.5;
+      const avance = dt * factorVelocidad;
+      obra.progresoConstruccion = Math.min(
+        obra.tiempoConstruccion,
+        obra.progresoConstruccion + avance
+      );
+
+      const pct = obra.progresoConstruccion / obra.tiempoConstruccion;
+      const escalaY = 0.15 + pct * 0.85;
+      obra.modeloEpoca1.scale.y = escalaY;
+      if (obra.modeloEpoca2) obra.modeloEpoca2.scale.y = escalaY;
+      if (obra.modeloEpoca3) obra.modeloEpoca3.scale.y = escalaY;
+
+      const hpBase = obra.hpBaseConstruccion ?? 60;
+      const gananciaHp = (obra.maxHp - hpBase) * (avance / obra.tiempoConstruccion);
+      obra.hp = Math.min(obra.maxHp, obra.hp + gananciaHp);
+
+      if (obra.progresoConstruccion >= obra.tiempoConstruccion) {
+        obra.enConstruccion = false;
+        obra.andamio.visible = false;
+        obra.modeloEpoca1.scale.y = 1;
+        if (obra.modeloEpoca2) obra.modeloEpoca2.scale.y = 1;
+        if (obra.modeloEpoca3) obra.modeloEpoca3.scale.y = 1;
+        obra.hp = Math.min(obra.maxHp, Math.round(obra.hp));
+
+        this.audio?.reproducirConstruccion();
+        this.gestorEntidades.crearPulsoImpacto(obra.posicion, 0x4ade80, 3.2, 0.7);
+        const mensaje =
+          obra.tipo === 'torre'
+            ? `¡${obra.nombre} operativa! Protegerá tu base automáticamente.`
+            : obra.tipo === 'muralla'
+            ? `¡${obra.nombre} levantada!`
+            : obra.tipo === 'porton'
+            ? `¡${obra.nombre} operativo! Se abrirá automáticamente para tus tropas.`
+            : obra.tipo === 'hangar'
+            ? `¡${obra.nombre} operativo! Ya puedes desplegar escuadrones aéreos.`
+            : obra.tipo === 'universidad'
+            ? `¡${obra.nombre} completado! Ya puedes investigar tecnologías permanentes.`
+            : obra.tipo === 'fabrica'
+            ? `¡${obra.nombre} completada! Ya puedes fabricar vehículos y maquinaria pesada.`
+            : `¡${obra.nombre} completado! Ya puedes entrenar tropas.`;
+        this.notificar?.(mensaje, 'info');
+
+        for (const aldeano of constructores) {
+          aldeano.obraObjetivo = null;
+          aldeano.estado = 'inactivo';
+          aldeano.modelo.rotation.x = 0;
+          aldeano.modelo.position.y = 0;
+        }
+
+        // Si terminaron una muralla, encadenar automáticamente con la muralla inacabada más cercana
+        if (obra.tipo === 'muralla') {
+          let siguienteMuro = null;
+          let mejorDist = 20;
+          for (const m of this.gestorEntidades.murallas) {
+            if (!m.vivo || !m.enConstruccion || m === obra) continue;
+            const d = m.posicion.distanceTo(obra.posicion);
+            if (d < mejorDist) {
+              mejorDist = d;
+              siguienteMuro = m;
+            }
+          }
+          if (siguienteMuro) {
+            this.ordenarConstruir(constructores, siguienteMuro);
+          }
+        }
+      }
+    }
+  }
+
+  _moverHacia(aldeano, destino, dt) {
+    ajustarPuntoFueraDelAgua(destino, 0.8);
+    const usandoPuente = calcularObjetivoConPuente(aldeano.posicion, destino, this._pasoPuente);
+    const metaActual = usandoPuente ? this._pasoPuente : destino;
+
+    this._dir.subVectors(metaActual, aldeano.posicion);
+    this._dir.y = 0;
+    const distancia = this._dir.length();
+
+    if (distancia <= 0.2) {
+      return !usandoPuente;
+    }
+
+    const paso = Math.min(distancia, aldeano.velocidadMovimiento * dt);
+    this._dir.normalize();
+    aldeano.posicion.addScaledVector(this._dir, paso);
+    ajustarPuntoFueraDelAgua(aldeano.posicion, 0.55);
+    this.gestorEntidades.aplicarColisionFortificaciones(aldeano);
+    aldeano.mesh.rotation.y = Math.atan2(this._dir.x, this._dir.z);
+
+    return !usandoPuente && distancia - paso <= 0.2;
+  }
+
+  _mirarHacia(aldeano, punto) {
+    const dx = punto.x - aldeano.posicion.x;
+    const dz = punto.z - aldeano.posicion.z;
+    if (dx * dx + dz * dz > 0.0001) {
+      aldeano.mesh.rotation.y = Math.atan2(dx, dz);
+    }
+  }
+
+  _aplicarSeparacionAldeanos(aldeanos, dt) {
+    const distMinima = 1.05;
+    for (let i = 0; i < aldeanos.length; i++) {
+      const a = aldeanos[i];
+      if (!a.vivo) continue;
+      for (let j = i + 1; j < aldeanos.length; j++) {
+        const b = aldeanos[j];
+        if (!b.vivo) continue;
+        this._sep.subVectors(a.posicion, b.posicion);
+        this._sep.y = 0;
+        const d = this._sep.length();
+
+        if (d > 0.0001 && d < distMinima) {
+          const empuje = ((distMinima - d) / distMinima) * 2.2 * dt;
+          this._sep.normalize();
+          a.posicion.addScaledVector(this._sep, empuje);
+          b.posicion.addScaledVector(this._sep, -empuje);
+        }
+      }
+    }
+  }
+}

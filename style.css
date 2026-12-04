@@ -1,0 +1,2058 @@
+:root {
+  --bg-dark: rgba(18, 22, 28, 0.9);
+  --bg-panel: linear-gradient(180deg, rgba(31, 37, 46, 0.94) 0%, rgba(17, 21, 27, 0.96) 100%);
+  --border-gold: #c49b4b;
+  --border-gold-dim: rgba(196, 155, 75, 0.45);
+  --text-main: #f3ecd9;
+  --text-muted: #b9b2a1;
+  --accent-gold: #e6be6a;
+  --accent-green: #4ade80;
+  --accent-blue: #60a5fa;
+  --accent-steel: #94a3b8;
+  --danger: #f87171;
+  --shadow-strong: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #16201a;
+  font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--text-main);
+}
+
+#game-container {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+}
+
+#game-container canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Barras de vida flotantes (3D -> 2D) */
+#health-bars {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+  overflow: hidden;
+}
+
+.hp-bar-float {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 6px;
+  background: rgba(10, 12, 16, 0.85);
+  border: 1px solid rgba(0, 0, 0, 0.9);
+  border-radius: 3px;
+  overflow: hidden;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  will-change: transform;
+}
+
+.hp-bar-float.building {
+  width: 72px;
+  height: 8px;
+}
+
+.hp-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: #22c55e;
+  transition: width 0.08s linear;
+}
+
+.hp-bar-fill.enemy {
+  background: #ef4444;
+}
+
+.hp-bar-fill.construction {
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+}
+
+/* Cuadro de selección múltiple (Box Selection) */
+#selection-box {
+  position: fixed;
+  display: none;
+  pointer-events: none;
+  z-index: 20;
+  border: 1.5px solid rgba(74, 222, 128, 0.95);
+  background: rgba(34, 197, 94, 0.22);
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.28);
+}
+
+/* Textos flotantes de depósito de recursos */
+#floating-texts {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 25;
+  overflow: hidden;
+}
+
+.floating-text {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-weight: 700;
+  font-size: 14px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+  pointer-events: none;
+  animation: floatUpFade 1.25s ease-out forwards;
+  white-space: nowrap;
+}
+
+.floating-text.food {
+  color: #fde047;
+}
+
+.floating-text.iron {
+  color: #93c5fd;
+}
+
+.floating-text.gold {
+  color: #fbbf24;
+}
+
+@keyframes floatUpFade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -20%) scale(0.9);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -145%) scale(1);
+  }
+}
+
+/* Notificaciones Toast */
+#toast-container {
+  position: fixed;
+  top: 78px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  align-items: center;
+}
+
+.toast {
+  background: rgba(20, 25, 32, 0.94);
+  border: 1px solid var(--border-gold);
+  color: var(--text-main);
+  padding: 8px 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  box-shadow: var(--shadow-strong);
+  animation: toastInOut 2.8s ease forwards;
+}
+
+.toast.toast-error {
+  border-color: var(--danger);
+  color: #fecaca;
+}
+
+.toast.toast-epoch {
+  border-color: #60a5fa;
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.96), rgba(30, 58, 138, 0.92));
+  color: #e0f2fe;
+  font-size: 14px;
+}
+
+.toast.toast-alert {
+  border-color: #ef4444;
+  background: linear-gradient(90deg, rgba(45, 12, 16, 0.96), rgba(127, 29, 29, 0.92));
+  color: #fee2e2;
+  font-size: 14px;
+}
+
+@keyframes toastInOut {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  84% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
+/* Pantalla de Inicio (Menú Principal) */
+#start-menu-overlay,
+#pause-menu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: radial-gradient(circle at center, rgba(12, 18, 26, 0.56) 0%, rgba(6, 10, 15, 0.82) 100%);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: auto;
+}
+
+.start-menu-card {
+  width: min(620px, 100%);
+  background: linear-gradient(180deg, rgba(25, 31, 41, 0.94) 0%, rgba(13, 17, 24, 0.96) 100%);
+  border: 2px solid var(--border-gold);
+  border-radius: 14px;
+  padding: 28px 32px 30px;
+  text-align: center;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 232, 175, 0.2);
+}
+
+.menu-crest {
+  font-size: 40px;
+  color: var(--accent-gold);
+  line-height: 1;
+  margin-bottom: 6px;
+  text-shadow: 0 0 18px rgba(230, 190, 106, 0.45);
+}
+
+.menu-title {
+  font-size: clamp(28px, 4.4vw, 40px);
+  font-weight: 900;
+  letter-spacing: 3.5px;
+  color: #f7d98b;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.85);
+}
+
+.menu-subtitle {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 2.2px;
+  text-transform: uppercase;
+  color: #a9b4c4;
+  margin-top: 4px;
+  margin-bottom: 24px;
+}
+
+.menu-section {
+  text-align: left;
+  margin-bottom: 18px;
+}
+
+.menu-section-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: var(--accent-gold);
+  margin-bottom: 8px;
+}
+
+.option-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.option-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(196, 155, 75, 0.35);
+  background: rgba(12, 16, 23, 0.82);
+  color: var(--text-main);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+}
+
+.option-btn:hover {
+  border-color: var(--border-gold);
+  background: rgba(34, 42, 54, 0.88);
+}
+
+.option-btn.selected {
+  border-color: #facc15;
+  background: linear-gradient(180deg, rgba(78, 61, 30, 0.85) 0%, rgba(36, 28, 15, 0.92) 100%);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.28);
+}
+
+.option-btn strong {
+  font-size: 13.5px;
+  color: #fff6df;
+}
+
+.option-btn small {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.25;
+}
+
+.color-option {
+  flex-direction: row;
+  gap: 8px;
+  padding: 11px 10px;
+}
+
+.color-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  flex-shrink: 0;
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.6);
+}
+
+.start-battle-btn {
+  margin-top: 8px;
+  width: 100%;
+  padding: 14px 20px;
+  font-size: 16px;
+  letter-spacing: 1.8px;
+  border-width: 2px;
+  border-color: #f3cf7a;
+  background: linear-gradient(180deg, #7c5b22 0%, #463110 100%);
+}
+
+/* Menú de Pausa */
+.pause-card {
+  width: min(380px, 100%);
+  background: var(--bg-panel);
+  border: 2px solid var(--border-gold);
+  border-radius: 14px;
+  padding: 28px 30px;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.78);
+}
+
+.pause-icon {
+  font-size: 36px;
+  margin-bottom: 6px;
+}
+
+.pause-title {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: var(--accent-gold);
+  margin-bottom: 6px;
+}
+
+.pause-subtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-bottom: 20px;
+}
+
+.pause-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pause-btn {
+  width: 100%;
+  padding: 11px 16px;
+  font-size: 14px;
+}
+
+.pause-btn.primary {
+  background: linear-gradient(180deg, #5e4921 0%, #372910 100%);
+  border-color: #f3cf7a;
+}
+
+.game-over-actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Overlay de Victoria / Derrota */
+#game-over-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(8, 12, 18, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.game-over-card {
+  background: var(--bg-panel);
+  border: 2.5px solid var(--border-gold);
+  border-radius: 14px;
+  padding: 34px 44px;
+  max-width: 460px;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
+}
+
+.game-over-card.defeat {
+  border-color: #ef4444;
+}
+
+.game-over-icon {
+  font-size: 54px;
+  margin-bottom: 10px;
+}
+
+.game-over-title {
+  font-size: 36px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #facc15;
+  margin-bottom: 10px;
+  text-shadow: 0 3px 14px rgba(250, 204, 21, 0.35);
+}
+
+.game-over-card.defeat .game-over-title {
+  color: #f87171;
+  text-shadow: 0 3px 14px rgba(239, 68, 68, 0.4);
+}
+
+.game-over-subtitle {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted);
+  margin-bottom: 24px;
+}
+
+.restart-btn {
+  padding: 11px 28px;
+  font-size: 15px;
+}
+
+/* Capa principal del HUD */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Barra Superior */
+#top-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 18px;
+  background: var(--bg-panel);
+  border-bottom: 2px solid var(--border-gold);
+  box-shadow: var(--shadow-strong);
+  backdrop-filter: blur(6px);
+  flex-wrap: wrap;
+}
+
+.brand-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 12px;
+  border-right: 1px solid var(--border-gold-dim);
+}
+
+.brand-emblem {
+  font-size: 18px;
+  color: var(--accent-gold);
+}
+
+.brand-title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: var(--accent-gold);
+}
+
+.resources-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.resource-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(10, 14, 19, 0.72);
+  border: 1px solid var(--border-gold-dim);
+  border-radius: 6px;
+  padding: 5px 12px;
+  min-width: 112px;
+}
+
+.res-icon {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.res-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.res-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--text-muted);
+}
+
+.res-value {
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #fff9eb;
+}
+
+.epoch-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.epoch-indicator {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.epoch-tag {
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: var(--text-muted);
+}
+
+.epoch-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.epoch-name.modern {
+  color: #7dd3fc;
+}
+
+.epoch-name.future {
+  color: #22d3ee;
+  text-shadow: 0 0 10px rgba(34, 211, 238, 0.45);
+}
+
+.audio-btn {
+  padding: 8px 11px;
+  font-size: 16px;
+  line-height: 1;
+  min-width: 42px;
+  text-align: center;
+}
+
+.audio-btn.muted {
+  opacity: 0.7;
+  border-color: #64748b;
+}
+
+/* Botones RTS */
+.rts-btn {
+  position: relative;
+  border: 1.5px solid var(--border-gold);
+  background: linear-gradient(180deg, #4b3d24 0%, #2b2214 100%);
+  color: #fff6df;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.25), 0 3px 10px rgba(0, 0, 0, 0.4);
+}
+
+.rts-btn:hover:not(:disabled) {
+  filter: brightness(1.16);
+  border-color: #f3cf7a;
+  box-shadow: inset 0 1px 0 rgba(255, 245, 220, 0.35), 0 0 12px rgba(230, 190, 106, 0.32);
+}
+
+.rts-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.rts-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+}
+
+.rts-btn.active-mode {
+  border-color: #4ade80;
+  background: linear-gradient(180deg, #1b4d31 0%, #0f2c1c 100%);
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.4);
+}
+
+.epoch-btn {
+  min-width: 280px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.epoch-btn.completed {
+  background: linear-gradient(180deg, #1e3a5f 0%, #0f1f36 100%);
+  border-color: #60a5fa;
+  color: #bae6fd;
+  opacity: 0.95;
+  filter: none;
+  cursor: default;
+}
+
+.btn-progress-track {
+  width: 100%;
+  height: 5px;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.btn-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #facc15, #38bdf8);
+  transition: width 0.08s linear;
+}
+
+/* Fila Inferior: Grupos + Panel Contextual + Minimapa */
+#bottom-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 14px 14px 14px;
+  pointer-events: none;
+}
+
+#bottom-left-stack {
+  flex: 1;
+  max-width: 980px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+/* Barra compacta de Grupos de Control [1] [2] [3] */
+#control-groups-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  width: fit-content;
+}
+
+.group-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1.5px solid var(--border-gold);
+  background: linear-gradient(180deg, rgba(35, 42, 52, 0.94) 0%, rgba(16, 20, 27, 0.96) 100%);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+}
+
+.group-badge:hover {
+  border-color: #facc15;
+  filter: brightness(1.14);
+}
+
+.group-badge:active {
+  transform: translateY(1px);
+}
+
+.group-badge.empty {
+  opacity: 0.52;
+  border-color: rgba(196, 155, 75, 0.35);
+}
+
+.group-badge.active-group {
+  border-color: #4ade80;
+  background: linear-gradient(180deg, rgba(22, 68, 42, 0.94) 0%, rgba(12, 34, 22, 0.96) 100%);
+  box-shadow: 0 0 10px rgba(74, 222, 128, 0.32);
+}
+
+.group-key {
+  color: var(--accent-gold);
+  font-weight: 800;
+  letter-spacing: 0.4px;
+}
+
+.group-count {
+  min-width: 16px;
+  text-align: center;
+  padding: 1px 5px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  background: rgba(0, 0, 0, 0.48);
+  color: #f8fafc;
+}
+
+/* Panel Inferior Contextual */
+#bottom-panel {
+  pointer-events: auto;
+  width: 100%;
+  background: var(--bg-panel);
+  border: 2px solid var(--border-gold);
+  border-radius: 10px;
+  padding: 12px 16px;
+  box-shadow: var(--shadow-strong);
+  backdrop-filter: blur(6px);
+}
+
+.context-section {
+  display: flex;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+
+#panel-units {
+  align-items: center;
+}
+
+#panel-units .panel-details {
+  min-width: 300px;
+}
+
+#units-build-actions {
+  flex: 1 0 100%;
+  justify-content: flex-start;
+  padding-top: 8px;
+  border-top: 1px solid rgba(196, 155, 75, 0.25);
+  gap: 8px;
+}
+
+#units-build-actions .build-btn {
+  flex: 1 1 150px;
+  min-width: 148px;
+  padding: 6px 9px;
+  justify-content: flex-start;
+}
+
+#university-tech-actions {
+  flex: 1 0 100%;
+  justify-content: flex-start;
+  padding-top: 8px;
+  border-top: 1px solid rgba(196, 155, 75, 0.25);
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tech-btn {
+  flex: 1 1 210px;
+  min-width: 195px;
+  padding: 7px 10px;
+  justify-content: flex-start;
+}
+
+.tech-btn.researched {
+  border-color: #4ade80;
+  background: linear-gradient(180deg, rgba(20, 62, 40, 0.92) 0%, rgba(11, 34, 22, 0.95) 100%);
+  opacity: 0.95;
+  filter: none;
+  cursor: default;
+}
+
+.tech-btn.researched small {
+  color: #86efac;
+}
+
+.tech-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgba(168, 85, 247, 0.18);
+  border: 1px solid rgba(192, 132, 252, 0.55);
+  color: #e9d5ff;
+  white-space: nowrap;
+}
+
+.tech-badge.maxed {
+  background: rgba(34, 211, 238, 0.18);
+  border-color: rgba(34, 211, 238, 0.65);
+  color: #a5f3fc;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.panel-portrait {
+  width: 62px;
+  height: 62px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1.5px solid var(--border-gold);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  background: radial-gradient(circle at 30% 25%, rgba(230, 190, 106, 0.26), rgba(12, 16, 22, 0.92));
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.65);
+}
+
+.tc-portrait.modern,
+.barracks-portrait.modern,
+.factory-portrait.modern,
+.hangar-portrait.modern,
+.university-portrait.modern,
+.tower-portrait.modern {
+  border-color: #60a5fa;
+  background: radial-gradient(circle at 30% 25%, rgba(96, 165, 250, 0.3), rgba(15, 23, 42, 0.95));
+}
+
+.tc-portrait.future,
+.barracks-portrait.future,
+.factory-portrait.future,
+.hangar-portrait.future,
+.university-portrait.future,
+.tower-portrait.future {
+  border-color: #22d3ee;
+  background: radial-gradient(circle at 30% 25%, rgba(34, 211, 238, 0.36), rgba(8, 22, 36, 0.96));
+  box-shadow: 0 0 14px rgba(34, 211, 238, 0.25), inset 0 0 12px rgba(0, 0, 0, 0.65);
+}
+
+.panel-portrait.enemy-portrait {
+  border-color: #ef4444;
+  background: radial-gradient(circle at 30% 25%, rgba(239, 68, 68, 0.3), rgba(35, 10, 14, 0.95));
+}
+
+.panel-details {
+  flex: 1 1 280px;
+  min-width: 260px;
+}
+
+.panel-header-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 2px;
+}
+
+.panel-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--accent-gold);
+  white-space: nowrap;
+}
+
+.panel-subtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+.status-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgba(196, 155, 75, 0.18);
+  border: 1px solid var(--border-gold-dim);
+  color: #f6dca0;
+  white-space: nowrap;
+}
+
+.status-badge.modern {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #bae6fd;
+}
+
+.status-badge.enemy {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fecaca;
+}
+
+.hp-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 99px;
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  color: #bbf7d0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.controls-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #d6d0c2;
+}
+
+.controls-legend kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-gold);
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--border-gold-dim);
+  border-radius: 4px;
+  margin-right: 3px;
+}
+
+/* Cola de producción */
+.queue-box {
+  margin-top: 8px;
+  max-width: 340px;
+}
+
+.queue-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #e5dec9;
+  margin-bottom: 4px;
+}
+
+.progress-bar {
+  width: 100%;
+  height: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid var(--border-gold-dim);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #d97706, #facc15);
+  transition: width 0.08s linear;
+}
+
+/* Acciones del panel inferior */
+.panel-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.action-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  text-align: left;
+}
+
+.action-icon {
+  font-size: 22px;
+}
+
+.action-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.action-text small {
+  font-size: 11px;
+  font-weight: 600;
+  color: #f1d798;
+}
+
+/* Chips de Unidades seleccionadas */
+.villager-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+  max-height: 92px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-gold-dim) transparent;
+}
+
+.villager-chip {
+  font-size: 11px;
+  padding: 2px 7px;
+  line-height: 1.25;
+  border-radius: 5px;
+  background: rgba(12, 16, 22, 0.78);
+  border: 1px solid rgba(196, 155, 75, 0.35);
+  color: #eee6d3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #9ca3af;
+}
+
+.chip-dot.moving {
+  background: #4ade80;
+}
+
+.chip-dot.food {
+  background: #facc15;
+}
+
+.chip-dot.iron {
+  background: #60a5fa;
+}
+
+.chip-dot.gold {
+  background: #f59e0b;
+}
+
+.chip-dot.build {
+  background: #fb923c;
+}
+
+.chip-dot.combat {
+  background: #f87171;
+}
+
+.order-hint {
+  max-width: 215px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  background: rgba(10, 14, 19, 0.65);
+  border: 1px solid var(--border-gold-dim);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.order-hint strong {
+  color: var(--accent-gold);
+}
+
+/* Minimapa Táctico */
+#minimap-panel {
+  pointer-events: auto;
+  flex-shrink: 0;
+  background: var(--bg-panel);
+  border: 2px solid var(--border-gold);
+  border-radius: 10px;
+  padding: 8px;
+  box-shadow: var(--shadow-strong);
+  backdrop-filter: blur(6px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.minimap-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.9px;
+  color: var(--accent-gold);
+  padding: 0 2px;
+}
+
+.build-actions-group {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.build-btn {
+  padding: 8px 12px;
+}
+
+.build-btn .action-icon {
+  font-size: 19px;
+}
+
+.build-btn .action-text strong {
+  font-size: 12.5px;
+}
+
+.wave-timer {
+  font-size: 10px;
+  font-weight: 700;
+  color: #fca5a5;
+  font-variant-numeric: tabular-nums;
+}
+
+.wave-timer.grace {
+  color: #86efac;
+}
+
+.minimap-viewport {
+  position: relative;
+  width: 160px;
+  height: 160px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+#minimap-canvas {
+  display: block;
+  width: 160px;
+  height: 160px;
+  border-radius: 5px;
+  border: 1px solid var(--border-gold-dim);
+  background: #233822;
+  cursor: crosshair;
+}
+
+/* ============================================================================
+   MÓDULO 11: HUD DINÁMICO EVOLUTIVO POR ÉPOCA + PODER BOMBARDEO ORBITAL
+   ============================================================================ */
+
+/* Transiciones suaves al evolucionar de Época */
+#top-bar,
+#bottom-panel,
+#minimap-panel,
+.resource-pill,
+.group-badge,
+.panel-portrait,
+.rts-btn {
+  transition:
+    background 0.45s ease,
+    border-color 0.45s ease,
+    box-shadow 0.45s ease,
+    color 0.35s ease,
+    border-radius 0.35s ease,
+    transform 0.1s ease,
+    filter 0.15s ease;
+}
+
+/* Botón especial Bombardeo Orbital (Época III) */
+.orbital-btn {
+  border: 1.5px solid #00f0ff;
+  background: linear-gradient(180deg, rgba(6, 78, 114, 0.92) 0%, rgba(12, 26, 54, 0.96) 100%);
+  color: #e0fbff;
+  letter-spacing: 0.3px;
+  box-shadow:
+    0 0 14px rgba(0, 240, 255, 0.38),
+    inset 0 1px 0 rgba(186, 251, 255, 0.4);
+  animation: orbitalPulse 2.4s ease-in-out infinite;
+}
+
+.orbital-btn:hover:not(:disabled) {
+  border-color: #7df9ff;
+  box-shadow:
+    0 0 22px rgba(0, 240, 255, 0.65),
+    inset 0 0 10px rgba(0, 240, 255, 0.3);
+}
+
+.orbital-btn.active-mode {
+  border-color: #f43f5e;
+  background: linear-gradient(180deg, rgba(159, 18, 57, 0.92) 0%, rgba(69, 10, 26, 0.96) 100%);
+  color: #ffe4e6;
+  box-shadow: 0 0 20px rgba(244, 63, 94, 0.65);
+  animation: none;
+}
+
+.orbital-btn:disabled {
+  animation: none;
+  box-shadow: none;
+}
+
+@keyframes orbitalPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 12px rgba(0, 240, 255, 0.32), inset 0 1px 0 rgba(186, 251, 255, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(0, 240, 255, 0.62), inset 0 0 12px rgba(0, 240, 255, 0.25);
+  }
+}
+
+/* Cursor de mira orbital cuando está activo el modo Bombardeo Orbital */
+body.orbital-targeting #game-container canvas {
+  cursor: crosshair !important;
+}
+
+/* ----------------------------------------------------------------------------
+   TEMA ÉPOCA I: EDAD ANTIGUA (Piedra oscura cálida + Bronce envejecido + Oro)
+   ---------------------------------------------------------------------------- */
+body.tema-epoca-1 {
+  --bg-panel: linear-gradient(180deg, rgba(38, 31, 25, 0.96) 0%, #1e1914 100%);
+  --border-gold: #a67c37;
+  --border-gold-dim: rgba(166, 124, 55, 0.55);
+  --accent-gold: #f6ad55;
+  --text-main: #f7eedb;
+  --text-muted: #c9b99b;
+}
+
+body.tema-epoca-1 #top-bar {
+  background: var(--bg-panel);
+  border-bottom: 3px ridge #a67c37;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(246, 173, 85, 0.25);
+}
+
+body.tema-epoca-1 #bottom-panel {
+  background: var(--bg-panel);
+  border: 3px ridge #a67c37;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(246, 173, 85, 0.2);
+}
+
+body.tema-epoca-1 .resource-pill {
+  background: rgba(20, 15, 11, 0.86);
+  border: 1.5px solid #a67c37;
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+body.tema-epoca-1 .rts-btn {
+  border: 2px outset #a67c37;
+  background: linear-gradient(180deg, #4f3a20 0%, #2a1e11 100%);
+  color: #fdf4e3;
+}
+
+body.tema-epoca-1 .rts-btn:hover:not(:disabled) {
+  border-color: #f6ad55;
+  box-shadow: 0 0 12px rgba(246, 173, 85, 0.35);
+}
+
+body.tema-epoca-1 .group-badge {
+  border: 2px ridge #a67c37;
+  background: linear-gradient(180deg, #32271c 0%, #1e1914 100%);
+}
+
+body.tema-epoca-1 #minimap-panel {
+  background: #1e1914;
+  border: 4px double #a67c37;
+  border-radius: 8px;
+  box-shadow:
+    0 8px 26px rgba(0, 0, 0, 0.68),
+    inset 0 0 0 1px rgba(246, 173, 85, 0.32);
+}
+
+body.tema-epoca-1 #minimap-canvas {
+  border: 2px solid #a67c37;
+}
+
+/* ----------------------------------------------------------------------------
+   TEMA ÉPOCA II: EDAD MODERNA (Acero táctico + Bordes rectos + Verde radar)
+   ---------------------------------------------------------------------------- */
+body.tema-epoca-2 {
+  --bg-panel: linear-gradient(180deg, rgba(31, 41, 49, 0.96) 0%, #182026 100%);
+  --border-gold: #64748b;
+  --border-gold-dim: rgba(100, 116, 139, 0.55);
+  --accent-gold: #48bb78;
+  --text-main: #e2e8f0;
+  --text-muted: #94a3b8;
+}
+
+body.tema-epoca-2 #top-bar {
+  background: var(--bg-panel);
+  border-bottom: 2px solid #64748b;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), inset 0 -1px 0 rgba(72, 187, 120, 0.35);
+}
+
+body.tema-epoca-2 .brand-title,
+body.tema-epoca-2 .brand-emblem {
+  color: #e2e8f0;
+  text-shadow: 0 0 8px rgba(72, 187, 120, 0.35);
+}
+
+body.tema-epoca-2 .epoch-name.modern {
+  color: #48bb78;
+}
+
+body.tema-epoca-2 #bottom-panel {
+  background: var(--bg-panel);
+  border: 2px solid #64748b;
+  border-radius: 2px;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(148, 163, 184, 0.25);
+}
+
+body.tema-epoca-2 .resource-pill {
+  background: rgba(15, 22, 27, 0.9);
+  border: 1px solid #64748b;
+  border-radius: 2px;
+}
+
+body.tema-epoca-2 .res-value {
+  color: #86efac;
+}
+
+body.tema-epoca-2 .rts-btn {
+  border: 1.5px solid #64748b;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+  color: #f1f5f9;
+  box-shadow: inset 0 1px 0 rgba(203, 213, 225, 0.22), 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+body.tema-epoca-2 .rts-btn:hover:not(:disabled) {
+  border-color: #48bb78;
+  box-shadow: 0 0 10px rgba(72, 187, 120, 0.35);
+}
+
+body.tema-epoca-2 .action-text small {
+  color: #a7f3d0;
+}
+
+body.tema-epoca-2 .group-badge {
+  border: 1.5px solid #64748b;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #273440 0%, #182026 100%);
+}
+
+body.tema-epoca-2 .panel-portrait {
+  border-radius: 2px;
+}
+
+body.tema-epoca-2 #minimap-panel {
+  background: #182026;
+  border: 2px solid #64748b;
+  border-radius: 2px;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 1px rgba(72, 187, 120, 0.25);
+}
+
+body.tema-epoca-2 .minimap-viewport {
+  border-radius: 2px;
+}
+
+body.tema-epoca-2 #minimap-canvas {
+  border-radius: 2px;
+  border: 1px solid #48bb78;
+}
+
+/* Retícula verde radar sobre el minimapa en Época II */
+body.tema-epoca-2 .minimap-viewport::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 0.5px), rgba(72, 187, 120, 0.42) 50%, transparent calc(50% + 0.5px)),
+    linear-gradient(0deg, transparent calc(50% - 0.5px), rgba(72, 187, 120, 0.42) 50%, transparent calc(50% + 0.5px)),
+    repeating-linear-gradient(90deg, rgba(72, 187, 120, 0.14) 0 1px, transparent 1px 32px),
+    repeating-linear-gradient(0deg, rgba(72, 187, 120, 0.14) 0 1px, transparent 1px 32px),
+    radial-gradient(circle at center, transparent 28%, rgba(72, 187, 120, 0.35) 29%, transparent 30%, transparent 56%, rgba(72, 187, 120, 0.28) 57%, transparent 58%);
+  box-shadow: inset 0 0 14px rgba(72, 187, 120, 0.28);
+}
+
+/* ----------------------------------------------------------------------------
+   TEMA ÉPOCA III: ERA FUTURA (Holográfico azul espacial + Neón cian + Clip-Path)
+   ---------------------------------------------------------------------------- */
+body.tema-epoca-3 {
+  --bg-panel: rgba(10, 18, 32, 0.85);
+  --border-gold: #00f0ff;
+  --border-gold-dim: rgba(0, 240, 255, 0.45);
+  --accent-gold: #00f0ff;
+  --text-main: #e6fbff;
+  --text-muted: #93c5fd;
+}
+
+body.tema-epoca-3 #top-bar {
+  background: rgba(10, 18, 32, 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid #00f0ff;
+  box-shadow: 0 4px 24px rgba(0, 240, 255, 0.22), inset 0 -1px 8px rgba(0, 240, 255, 0.18);
+}
+
+body.tema-epoca-3 .brand-title,
+body.tema-epoca-3 .brand-emblem {
+  color: #00f0ff;
+  text-shadow: 0 0 10px rgba(0, 240, 255, 0.65);
+}
+
+body.tema-epoca-3 .resource-pill {
+  background: rgba(6, 15, 28, 0.78);
+  border: 1px solid rgba(0, 240, 255, 0.55);
+  border-radius: 0;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  box-shadow: inset 0 0 10px rgba(0, 240, 255, 0.12);
+}
+
+body.tema-epoca-3 .res-value {
+  color: #e0fbff;
+  text-shadow: 0 0 6px rgba(0, 240, 255, 0.4);
+}
+
+body.tema-epoca-3 #bottom-panel {
+  background: rgba(10, 18, 32, 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid #00f0ff;
+  border-radius: 0;
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+  box-shadow:
+    0 0 24px rgba(0, 240, 255, 0.24),
+    inset 0 0 18px rgba(0, 240, 255, 0.12);
+}
+
+body.tema-epoca-3 .rts-btn {
+  border: 1px solid #00f0ff;
+  border-radius: 0;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  background: linear-gradient(180deg, rgba(12, 42, 68, 0.88) 0%, rgba(8, 22, 42, 0.92) 100%);
+  color: #e6fbff;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.22), inset 0 0 8px rgba(0, 240, 255, 0.14);
+}
+
+body.tema-epoca-3 .rts-btn:hover:not(:disabled) {
+  border-color: #7df9ff;
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.55), inset 0 0 12px rgba(0, 240, 255, 0.24);
+}
+
+body.tema-epoca-3 .action-text small {
+  color: #7dd3fc;
+}
+
+body.tema-epoca-3 .group-badge {
+  border: 1px solid rgba(0, 240, 255, 0.7);
+  border-radius: 0;
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  background: rgba(10, 18, 32, 0.85);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.2);
+}
+
+body.tema-epoca-3 #minimap-panel {
+  background: rgba(10, 18, 32, 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid #00f0ff;
+  border-radius: 0;
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  box-shadow:
+    0 0 22px rgba(0, 240, 255, 0.3),
+    inset 0 0 14px rgba(0, 240, 255, 0.15);
+}
+
+body.tema-epoca-3 #minimap-canvas {
+  border: 1px solid #00f0ff;
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.3);
+}
+
+body.tema-epoca-3 .minimap-viewport::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at center, transparent 42%, rgba(0, 240, 255, 0.22) 43%, transparent 44%),
+    radial-gradient(circle at center, transparent 68%, rgba(0, 240, 255, 0.18) 69%, transparent 70%);
+  box-shadow: inset 0 0 16px rgba(0, 240, 255, 0.28);
+}
+
+@media (max-width: 960px) {
+  #top-bar {
+    gap: 10px;
+    padding: 8px 12px;
+  }
+
+  .brand-badge {
+    display: none;
+  }
+
+  .epoch-btn {
+    min-width: 210px;
+    font-size: 12px;
+  }
+
+  .context-section {
+    flex-wrap: wrap;
+  }
+
+  .order-hint {
+    display: none;
+  }
+}
+
+
+/* ============================================================================
+   MÓDULO 12: HUD DE PIEDRA TALLADA Y BRONCE (barra segmentada, panel continuo,
+   minimapa circular). Se adapta a Época II (acero) y Época III (cristal cian).
+   ============================================================================ */
+
+body.tema-epoca-1 {
+  --piedra:
+    radial-gradient(ellipse at 18% 8%, rgba(255, 232, 190, 0.07), transparent 58%),
+    repeating-linear-gradient(112deg, rgba(0, 0, 0, 0.2) 0 2px, transparent 2px 10px),
+    repeating-linear-gradient(28deg, rgba(255, 255, 255, 0.028) 0 1px, transparent 1px 14px),
+    linear-gradient(180deg, #2a231b 0%, #211b15 55%, #1a1510 100%);
+}
+
+/* ---------- Barra superior segmentada: Marca · Época · Recursos ---------- */
+#top-bar,
+body.tema-epoca-1 #top-bar,
+body.tema-epoca-2 #top-bar,
+body.tema-epoca-3 #top-bar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 6px 8px 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  clip-path: none;
+  pointer-events: none;
+}
+
+.top-seg {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.seg-brand {
+  flex: 0 0 auto;
+  justify-content: center;
+  min-width: 196px;
+  padding: 4px 18px;
+}
+
+.seg-epoch {
+  flex: 1 1 auto;
+  justify-content: center;
+  gap: 14px;
+  padding: 4px 14px;
+}
+
+.seg-resources {
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 4px 10px;
+}
+
+.seg-epoch.epoch-group {
+  margin-left: 0;
+}
+
+.seg-brand .brand-badge {
+  border: 0;
+  padding: 0;
+}
+
+.brand-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: 2.2px;
+  text-align: center;
+  color: var(--accent-gold);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.9), 0 0 12px rgba(246, 173, 85, 0.28);
+}
+
+.seg-epoch .epoch-indicator {
+  align-items: center;
+}
+
+.seg-epoch .epoch-tag {
+  display: none;
+}
+
+.seg-epoch .epoch-name {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.seg-epoch .epoch-btn {
+  min-width: 0;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+/* Contadores compactos: icono + número */
+.seg-resources .resources-group {
+  gap: 6px;
+}
+
+.seg-resources .res-label {
+  display: none;
+}
+
+.seg-resources .resource-pill {
+  min-width: 0;
+  gap: 7px;
+  padding: 4px 11px;
+}
+
+.seg-resources .res-icon {
+  font-size: 17px;
+}
+
+.seg-resources .res-value {
+  font-size: 15px;
+}
+
+.top-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* Marcos de cada bloque según la Época */
+body.tema-epoca-1 .top-seg {
+  background: var(--piedra);
+  border: 3px solid #a67c37;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 2px #17110a,
+    inset 0 0 0 3px rgba(246, 173, 85, 0.3),
+    0 5px 14px rgba(0, 0, 0, 0.65);
+}
+
+body.tema-epoca-2 .top-seg {
+  background: linear-gradient(180deg, #243039 0%, #182026 100%);
+  border: 2px solid #64748b;
+  border-radius: 2px;
+  box-shadow:
+    inset 0 0 0 1px rgba(148, 163, 184, 0.25),
+    inset 0 -2px 0 rgba(72, 187, 120, 0.35),
+    0 5px 14px rgba(0, 0, 0, 0.6);
+}
+
+body.tema-epoca-3 .top-seg {
+  background: rgba(10, 18, 32, 0.85);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid #00f0ff;
+  border-radius: 0;
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  box-shadow: 0 0 18px rgba(0, 240, 255, 0.28), inset 0 0 14px rgba(0, 240, 255, 0.14);
+}
+
+/* ---------- Panel inferior continuo de piedra y bronce ---------- */
+#bottom-row {
+  padding: 0 10px 10px 10px;
+}
+
+#bottom-left-stack {
+  max-width: none;
+}
+
+body.tema-epoca-1 #bottom-panel {
+  background: var(--piedra);
+  border: 3px solid #a67c37;
+  border-radius: 4px;
+  padding: 12px 16px 14px;
+  box-shadow:
+    inset 0 0 0 2px #17110a,
+    inset 0 0 0 3px rgba(246, 173, 85, 0.3),
+    0 8px 22px rgba(0, 0, 0, 0.7);
+}
+
+#bottom-panel {
+  min-height: 118px;
+  display: flex;
+  align-items: center;
+}
+
+#bottom-panel > .context-section {
+  width: 100%;
+}
+
+.context-section {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Retrato en marco cuadrado de bronce con barra de vida verde debajo */
+.panel-portrait {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  margin-bottom: 15px;
+  border: 3px solid var(--border-gold);
+  border-radius: 3px;
+  font-size: 42px;
+  box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.65), inset 0 0 16px rgba(0, 0, 0, 0.75);
+}
+
+.panel-portrait::after {
+  content: '';
+  position: absolute;
+  left: -3px;
+  right: -3px;
+  bottom: -15px;
+  height: 9px;
+  border: 2px solid var(--border-gold);
+  border-radius: 2px;
+  background: linear-gradient(
+    90deg,
+    var(--hp-color, #22c55e) var(--hp-pct, 100%),
+    #120f0b var(--hp-pct, 100%)
+  );
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+#bottom-panel.sin-vida .panel-portrait::after,
+.neutral-portrait::after {
+  display: none;
+}
+
+.neutral-portrait {
+  margin-bottom: 0;
+}
+
+.panel-details {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+#panel-units .panel-details {
+  min-width: 0;
+}
+
+/* Estadísticas claras sin scroll: el resumen reemplaza la lista de chips */
+#units-list,
+.villager-chips {
+  display: none !important;
+}
+
+/* Cuadrícula ordenada de botones cuadrados con icono y etiqueta dorada */
+.panel-actions,
+#units-build-actions,
+#university-tech-actions {
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 54%;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.action-btn,
+#units-build-actions .build-btn,
+.tech-btn {
+  position: relative;
+  flex: 0 0 78px;
+  width: 78px;
+  min-width: 78px;
+  height: 78px;
+  padding: 5px 3px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.action-btn .action-icon,
+.build-btn .action-icon {
+  font-size: 25px;
+  line-height: 1;
+}
+
+.action-btn .action-text,
+.build-btn .action-text {
+  align-items: center;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.action-btn .action-text strong,
+.build-btn .action-text strong {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  text-transform: uppercase;
+  color: var(--accent-gold);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.action-btn .action-text small {
+  display: none;
+}
+
+.tech-btn.researched::after {
+  content: '✔';
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  font-size: 12px;
+  color: #86efac;
+}
+
+.order-hint {
+  max-width: 230px;
+}
+
+/* ---------- Minimapa circular con anillo doble de bronce labrado ---------- */
+#minimap-panel,
+body.tema-epoca-1 #minimap-panel,
+body.tema-epoca-2 #minimap-panel,
+body.tema-epoca-3 #minimap-panel {
+  position: relative;
+  width: 206px;
+  height: 206px;
+  padding: 0;
+  gap: 0;
+  border-radius: 50%;
+  clip-path: none;
+  margin-bottom: 2px;
+  background: radial-gradient(circle at 50% 50%, #101a12 0%, #0b120d 100%);
+}
+
+body.tema-epoca-1 #minimap-panel {
+  border: 6px double #c79a4f;
+  box-shadow:
+    0 0 0 3px #4a3418,
+    0 0 0 6px #a67c37,
+    0 0 0 8px #2a1d0e,
+    0 10px 26px rgba(0, 0, 0, 0.75),
+    inset 0 0 0 3px #2b1d0d,
+    inset 0 0 20px rgba(0, 0, 0, 0.8);
+}
+
+body.tema-epoca-2 #minimap-panel {
+  border: 6px double #64748b;
+  box-shadow:
+    0 0 0 3px #263340,
+    0 0 0 6px #7b8aa0,
+    0 0 0 8px #1a232c,
+    0 10px 26px rgba(0, 0, 0, 0.75),
+    inset 0 0 18px rgba(72, 187, 120, 0.25);
+}
+
+body.tema-epoca-3 #minimap-panel {
+  border: 4px solid #00f0ff;
+  backdrop-filter: blur(8px);
+  box-shadow:
+    0 0 0 3px rgba(0, 240, 255, 0.2),
+    0 0 0 6px rgba(0, 240, 255, 0.55),
+    0 0 26px rgba(0, 240, 255, 0.45),
+    inset 0 0 22px rgba(0, 240, 255, 0.28);
+}
+
+body[class*='tema-epoca'] .minimap-viewport {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+}
+
+body[class*='tema-epoca'] #minimap-canvas {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+}
+
+.minimap-header {
+  position: absolute;
+  top: -27px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  gap: 8px;
+  white-space: nowrap;
+  padding: 2px 10px;
+  border: 2px solid var(--border-gold);
+  border-radius: 10px;
+  background: rgba(20, 15, 10, 0.9);
+  font-size: 10px;
+}
+
+.minimap-btn {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 3px solid var(--border-gold);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #5a4527 0%, #21180d 100%);
+  color: var(--accent-gold);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 232, 190, 0.3);
+  transition: transform 0.1s ease, filter 0.15s ease;
+}
+
+.minimap-btn:hover {
+  filter: brightness(1.3);
+  transform: scale(1.1);
+}
+
+.minimap-btn.pos-tr {
+  left: 158px;
+  top: 10px;
+}
+
+.minimap-btn.pos-bl {
+  left: 10px;
+  top: 158px;
+}
+
+.minimap-btn.pos-br {
+  left: 158px;
+  top: 158px;
+}
+
+body.tema-epoca-2 .minimap-btn {
+  background: radial-gradient(circle at 35% 30%, #475569 0%, #1b2530 100%);
+  color: #86efac;
+}
+
+body.tema-epoca-3 .minimap-btn {
+  background: rgba(10, 18, 32, 0.9);
+  color: #00f0ff;
+  box-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+}
+
+@media (max-width: 1100px) {
+  .seg-brand {
+    min-width: 0;
+    padding: 4px 10px;
+  }
+
+  .brand-title {
+    font-size: 16px;
+  }
+
+  .seg-epoch .epoch-name {
+    font-size: 13px;
+  }
+
+  .seg-epoch .epoch-btn {
+    font-size: 11px;
+  }
+
+  .panel-actions,
+  #units-build-actions,
+  #university-tech-actions {
+    max-width: 48%;
+  }
+}
+
+
+/* Etiqueta flotante de costo al trazar murallas por arrastre */
+.wall-drag-tooltip {
+  position: fixed;
+  z-index: 45;
+  pointer-events: none;
+  padding: 5px 10px;
+  border-radius: 5px;
+  background: rgba(18, 22, 28, 0.94);
+  border: 1.5px solid #4ade80;
+  color: #dcfce7;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
+}
+
+.wall-drag-tooltip.insuficiente {
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+/* Acciones extra de estructura (Convertir en Puerta y Demoler +50%) */
+.structure-extra-actions {
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+
+.demolish-btn,
+body[class*='tema-epoca'] .demolish-btn {
+  border-color: #ef4444;
+  background: linear-gradient(180deg, rgba(153, 27, 27, 0.92) 0%, rgba(69, 10, 10, 0.96) 100%);
+  color: #fee2e2;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.28);
+}
+
+.demolish-btn:hover:not(:disabled),
+body[class*='tema-epoca'] .demolish-btn:hover:not(:disabled) {
+  border-color: #fca5a5;
+  box-shadow: 0 0 16px rgba(239, 68, 68, 0.6);
+}
+
+.demolish-btn .action-text strong {
+  color: #fecaca !important;
+}

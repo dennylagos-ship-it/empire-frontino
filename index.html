@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Empire Frontino — RTS 3D</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body class="tema-epoca-1">
+    <!-- Lienzo 3D -->
+    <div id="game-container"></div>
+
+    <!-- Barras de vida flotantes (proyección 3D -> 2D) -->
+    <div id="health-bars" aria-hidden="true"></div>
+
+    <!-- Cuadro de selección múltiple (Box Selection) -->
+    <div id="selection-box" aria-hidden="true"></div>
+
+    <!-- Contenedor de textos flotantes (+10 Alimento / +10 Hierro) -->
+    <div id="floating-texts" aria-hidden="true"></div>
+
+    <!-- Etiqueta flotante de costo al arrastrar hileras de murallas -->
+    <div id="wall-drag-tooltip" class="wall-drag-tooltip hidden" aria-hidden="true"></div>
+
+    <!-- Notificaciones breves del juego -->
+    <div id="toast-container" aria-live="polite"></div>
+
+    <!-- Pantalla de Inicio (Menú Principal) -->
+    <div id="start-menu-overlay" role="dialog" aria-modal="true" aria-label="Menú Principal">
+      <div class="start-menu-card">
+        <div class="menu-crest">⚔</div>
+        <h1 class="menu-title">EMPIRE FRONTINO</h1>
+        <p class="menu-subtitle">Frontino Software Solutions</p>
+
+        <div class="menu-section">
+          <span class="menu-section-label">DIFICULTAD DE LA IA ENEMIGA</span>
+          <div id="difficulty-selector" class="option-grid">
+            <button type="button" class="option-btn" data-difficulty="facil">
+              <strong>Fácil</strong>
+              <small>120s tregua · Oleadas 75s ligeras</small>
+            </button>
+            <button type="button" class="option-btn selected" data-difficulty="normal">
+              <strong>Normal</strong>
+              <small>90s tregua · Oleadas 60s mixtas</small>
+            </button>
+            <button type="button" class="option-btn" data-difficulty="dificil">
+              <strong>Difícil</strong>
+              <small>55s tregua · 40s · Tanques/Mechas antes</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="menu-section">
+          <span class="menu-section-label">COLOR DE TU CIVILIZACIÓN</span>
+          <div id="color-selector" class="option-grid">
+            <button type="button" class="option-btn color-option selected" data-color="azul">
+              <span class="color-swatch" style="background: #2b6cb0"></span>
+              <strong>Azul Imperial</strong>
+            </button>
+            <button type="button" class="option-btn color-option" data-color="verde">
+              <span class="color-swatch" style="background: #10b981"></span>
+              <strong>Verde Esmeralda</strong>
+            </button>
+            <button type="button" class="option-btn color-option" data-color="dorado">
+              <span class="color-swatch" style="background: #d69e2e"></span>
+              <strong>Dorado Solar</strong>
+            </button>
+          </div>
+        </div>
+
+        <button id="btn-start-battle" class="rts-btn start-battle-btn" type="button">
+          ⚔ INICIAR BATALLA
+        </button>
+      </div>
+    </div>
+
+    <!-- Menú de Pausa -->
+    <div id="pause-menu-overlay" class="hidden" role="dialog" aria-modal="true" aria-label="Menú de Pausa">
+      <div class="pause-card">
+        <div class="pause-icon">⏸</div>
+        <h2 class="pause-title">PARTIDA EN PAUSA</h2>
+        <p id="pause-meta" class="pause-subtitle">Dificultad: Normal · Azul Imperial</p>
+        <div class="pause-actions">
+          <button id="btn-resume-game" class="rts-btn pause-btn primary" type="button">
+            ▶ Reanudar Partida
+          </button>
+          <button id="btn-pause-restart" class="rts-btn pause-btn" type="button">
+            ↻ Reiniciar Batalla
+          </button>
+          <button id="btn-return-menu" class="rts-btn pause-btn" type="button">
+            🏛 Volver al Menú Principal
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Cartel de Victoria / Derrota -->
+    <div id="game-over-overlay" class="hidden" role="dialog" aria-modal="true">
+      <div class="game-over-card">
+        <div id="game-over-icon" class="game-over-icon">🏆</div>
+        <h1 id="game-over-title" class="game-over-title">¡VICTORIA!</h1>
+        <p id="game-over-subtitle" class="game-over-subtitle">
+          Has destruido el Centro Urbano enemigo y asegurado el dominio de Frontino.
+        </p>
+        <div class="game-over-actions">
+          <button id="btn-restart-game" class="rts-btn restart-btn" type="button">
+            Jugar de Nuevo
+          </button>
+          <button id="btn-gameover-menu" class="rts-btn" type="button">
+            Menú Principal
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- HUD RTS Clásico -->
+    <div id="hud" class="hidden">
+      <!-- Barra Superior Segmentada: Marca · Época · Recursos -->
+      <header id="top-bar">
+        <div class="top-seg seg-brand">
+          <div class="brand-badge">
+            <span class="brand-title">EMPIRE<br />FRONTINO</span>
+          </div>
+        </div>
+
+        <div class="top-seg seg-epoch epoch-group">
+          <div class="epoch-indicator">
+            <span class="epoch-tag">ÉPOCA ACTUAL</span>
+            <span id="epoch-name" class="epoch-name">Época I: Edad Antigua</span>
+          </div>
+
+          <button id="btn-advance-epoch" class="rts-btn epoch-btn" type="button">
+            <span id="btn-epoch-label">Avanzar a Época II (150 Alimento / 150 Hierro)</span>
+            <div id="epoch-progress-track" class="btn-progress-track hidden">
+              <div id="epoch-progress-fill" class="btn-progress-fill"></div>
+            </div>
+          </button>
+
+          <button
+            id="btn-orbital-strike"
+            class="rts-btn orbital-btn hidden"
+            type="button"
+            title="Poder Especial de Época III: Haz láser orbital (350 daño en área · radio 12 · recarga 45s)"
+          >
+            🛰️ Bombardeo Orbital (150 Oro)
+          </button>
+        </div>
+
+        <div class="top-seg seg-resources">
+          <div class="resources-group top-block">
+            <div class="resource-pill" title="Alimento disponible">
+              <span class="res-icon food-icon">🌾</span>
+              <div class="res-info">
+                <span class="res-label">Alimento</span>
+                <span id="res-food" class="res-value">250</span>
+              </div>
+            </div>
+
+            <div class="resource-pill" title="Hierro disponible">
+              <span class="res-icon iron-icon">⛏</span>
+              <div class="res-info">
+                <span class="res-label">Hierro</span>
+                <span id="res-iron" class="res-value">200</span>
+              </div>
+            </div>
+
+            <div class="resource-pill" title="Oro / Energía disponible">
+              <span class="res-icon gold-icon">🪙</span>
+              <div class="res-info">
+                <span class="res-label">Oro</span>
+                <span id="res-gold" class="res-value">50</span>
+              </div>
+            </div>
+
+            <div class="resource-pill" title="Población actual / máxima">
+              <span class="res-icon pop-icon">👥</span>
+              <div class="res-info">
+                <span class="res-label">Población</span>
+                <span id="res-pop" class="res-value">3/30</span>
+              </div>
+            </div>
+          </div>
+
+          <button
+            id="btn-toggle-audio"
+            class="rts-btn audio-btn"
+            type="button"
+            title="Silenciar / Activar sonido"
+          >
+            🔊
+          </button>
+
+          <button
+            id="btn-pause-game"
+            class="rts-btn audio-btn"
+            type="button"
+            title="Pausar partida (Tecla P)"
+          >
+            ⏸️
+          </button>
+        </div>
+      </header>
+
+      <!-- Zona Inferior: Barra de Grupos + Panel Contextual + Minimapa Táctico -->
+      <div id="bottom-row">
+        <div id="bottom-left-stack">
+          <!-- Insignias de Grupos de Control [1] [2] [3] -->
+          <div id="control-groups-bar" aria-label="Grupos de control">
+            <button
+              type="button"
+              class="group-badge empty"
+              data-group="1"
+              title="Grupo 1 — Ctrl+1 asignar · 1 seleccionar · Doble toque centrar"
+            >
+              <span class="group-key">[1]</span>
+              <span class="group-count">0</span>
+            </button>
+            <button
+              type="button"
+              class="group-badge empty"
+              data-group="2"
+              title="Grupo 2 — Ctrl+2 asignar · 2 seleccionar · Doble toque centrar"
+            >
+              <span class="group-key">[2]</span>
+              <span class="group-count">0</span>
+            </button>
+            <button
+              type="button"
+              class="group-badge empty"
+              data-group="3"
+              title="Grupo 3 — Ctrl+3 asignar · 3 seleccionar · Doble toque centrar"
+            >
+              <span class="group-key">[3]</span>
+              <span class="group-count">0</span>
+            </button>
+          </div>
+
+          <!-- Panel Inferior Contextual -->
+          <footer id="bottom-panel">
+          <!-- Vista: Sin selección -->
+          <section id="panel-empty" class="context-section">
+            <div class="panel-portrait neutral-portrait">🗺</div>
+            <div class="panel-details">
+              <h2 class="panel-title">Territorio de Frontino</h2>
+              <p class="panel-subtitle">
+                Tienes 90s de tregua inicial: recolecta recursos, levanta Torres de Vigilancia y Cuarteles antes de la primera oleada.
+              </p>
+              <div class="controls-legend">
+                <span><kbd>WASD</kbd> Cámara</span>
+                <span><kbd>H</kbd> / <kbd>Espacio</kbd> Centrar Base</span>
+                <span><kbd>S</kbd> Detener</span>
+                <span><kbd>Esc</kbd> Cancelar Obra</span>
+                <span><kbd>Clic Der</kbd> Mover / Recolectar / Atacar</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Vista: Centro Urbano seleccionado -->
+          <section id="panel-tc" class="context-section hidden">
+            <div id="tc-portrait" class="panel-portrait tc-portrait">🏛</div>
+            <div class="panel-details">
+              <div class="panel-header-row">
+                <h2 class="panel-title">Centro Urbano</h2>
+                <span id="tc-epoch-badge" class="status-badge">Edad Antigua</span>
+                <span id="tc-hp-badge" class="hp-badge">500 / 500 HP</span>
+              </div>
+              <p class="panel-subtitle">
+                Punto central de depósito de recursos y entrenamiento de aldeanos.
+              </p>
+              <div id="tc-queue-box" class="queue-box hidden">
+                <div class="queue-header">
+                  <span id="tc-queue-label">Entrenando Aldeano...</span>
+                  <span id="tc-queue-count">En cola: 1</span>
+                </div>
+                <div class="progress-bar">
+                  <div id="tc-progress-fill" class="progress-fill"></div>
+                </div>
+              </div>
+            </div>
+            <div id="tc-train-actions" class="panel-actions build-actions-group">
+              <button id="btn-train-villager" class="rts-btn action-btn build-btn" type="button">
+                <span class="action-icon">🧑‍🌾</span>
+                <span class="action-text">
+                  <strong>Crear Aldeano</strong>
+                  <small>50 Alimento · 3s</small>
+                </span>
+              </button>
+              <button id="btn-train-scout" class="rts-btn action-btn build-btn" type="button">
+                <span class="action-icon">🧭</span>
+                <span class="action-text">
+                  <strong>Entrenar Explorador</strong>
+                  <small>40 Alimento · Visión 35</small>
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Vista: Cuartel seleccionado -->
+          <section id="panel-barracks" class="context-section hidden">
+            <div id="barracks-portrait" class="panel-portrait barracks-portrait">🏰</div>
+            <div class="panel-details">
+              <div class="panel-header-row">
+                <h2 id="barracks-title" class="panel-title">Cuartel</h2>
+                <span id="barracks-status-badge" class="status-badge">Operativo</span>
+                <span id="barracks-hp-badge" class="hp-badge">300 / 300 HP</span>
+              </div>
+              <p id="barracks-subtitle" class="panel-subtitle">
+                Entrena fuerzas militares para defender tu base y atacar la fortaleza enemiga.
+              </p>
+              <div id="barracks-queue-box" class="queue-box hidden">
+                <div class="queue-header">
+                  <span id="barracks-queue-label">Entrenando Lancero...</span>
+                  <span id="barracks-queue-count">En cola: 1</span>
+                </div>
+                <div class="progress-bar">
+                  <div id="barracks-progress-fill" class="progress-fill"></div>
+                </div>
+              </div>
+            </div>
+            <div class="panel-actions">
+              <button id="btn-train-military" class="rts-btn action-btn" type="button">
+                <span id="btn-train-military-icon" class="action-icon">🛡</span>
+                <span class="action-text">
+                  <strong id="btn-train-military-name">Entrenar Lancero</strong>
+                  <small id="btn-train-military-cost">60 Alimento · 40 Hierro · 3s</small>
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Vista: Fábrica Pesada seleccionada -->
+          <section id="panel-factory" class="context-section hidden">
+            <div id="factory-portrait" class="panel-portrait factory-portrait">🏭</div>
+            <div class="panel-details">
+              <div class="panel-header-row">
+                <h2 id="factory-title" class="panel-title">Fábrica Pesada</h2>
+                <span id="factory-status-badge" class="status-badge">Edad Antigua</span>
+                <span id="factory-hp-badge" class="hp-badge">420 / 420 HP</span>
+              </div>
+              <p id="factory-subtitle" class="panel-subtitle">
+                Produce maquinaria de asedio, blindados y mechas de asalto según tu Época.
+              </p>
+              <div id="factory-queue-box" class="queue-box hidden">
+                <div class="queue-header">
+                  <span id="factory-queue-label">Construyendo Catapulta...</span>
+                  <span id="factory-queue-count">En cola: 1</span>
+                </div>
+                <div class="progress-bar">
+                  <div id="factory-progress-fill" class="progress-fill"></div>
+                </div>
+              </div>
+            </div>
+            <div class="panel-actions">
+              <button id="btn-train-heavy" class="rts-btn action-btn" type="button">
+                <span id="btn-train-heavy-icon" class="action-icon">🪨</span>
+                <span class="action-text">
+                  <strong id="btn-train-heavy-name">Construir Catapulta</strong>
+                  <small id="btn-train-heavy-cost">80 Hierro · 40 Oro · 5s</small>
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Vista: Hangar Aéreo seleccionado -->
+          <section id="panel-hangar" class="context-section hidden">
+            <div id="hangar-portrait" class="panel-portrait hangar-portrait">🛫</div>
+            <div class="panel-details">
+              <div class="panel-header-row">
+                <h2 id="hangar-title" class="panel-title">Hangar Aéreo</h2>
+                <span id="hangar-status-badge" class="status-badge modern">Edad Moderna</span>
+                <span id="hangar-hp-badge" class="hp-badge">450 / 450 HP</span>
+              </div>
+              <p id="hangar-subtitle" class="panel-subtitle">
+                Base aérea con pista iluminada. Entrena escuadrones aéreos de reconocimiento y ataque.
+              </p>
+              <div id="hangar-queue-box" class="queue-box hidden">
+                <div class="queue-header">
+                  <span id="hangar-queue-label">Construyendo Caza de Combate...</span>
+                  <span id="hangar-queue-count">En cola: 1</span>
+                </div>
+                <div class="progress-bar">
+                  <div id="hangar-progress-fill" class="progress-fill"></div>
+                </div>
+              </div>
+            </div>
+            <div class="panel-actions">
+              <button id="btn-train-air" class="rts-btn action-btn" type="button">
+                <span id="btn-train-air-icon" class="action-icon">✈️</span>
+                <span class="action-text">
+                  <strong id="btn-train-air-name">Construir Caza de Combate</strong>
+                  <small id="btn-train-air-cost">100 Hierro · 80 Oro · 5s</small>
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Vista: Centro de Investigación (Universidad) seleccionado -->
+          <section id="panel-university" class="context-section hidden">
+            <div id="university-portrait" class="panel-portrait university-portrait">🏛️</div>
+            <div class="panel-details">
+              <div class="panel-header-row">
+                <h2 id="university-title" class="panel-title">Centro de Investigación</h2>
+                <span id="university-status-badge" class="status-badge">Edad Antigua</span>
+                <span id="university-hp-badge" class="hp-badge">450 / 450 HP</span>
+                <span id="university-tech-badge" class="tech-badge">🔬 Tech: 0/3</span>
+              </div>
+              <p id="university-subtitle" class="panel-subtitle">
+                Investiga tecnologías permanentes para potenciar tu economía, ataque y blindaje.
+              </p>
+              <div id="university-progress-box" class="queue-box hidden">
+                <div class="queue-header">
+                  <span id="university-progress-label">Investigando...</span>
+                  <span id="university-progress-pct">0%</span>
+                </div>
+                <div class="progress-bar">
+                  <div id="university-progress-fill" class="progress-fill"></div>
+                </div>
+              </div>
+            </div>
+            <div id="university-tech-actions" class="panel-actions tech-actions-group">
+              <button id="btn-tech-herramientas" class="rts-btn action-btn tech-btn" type="button" data-tech="herramientas">
+                <span class="action-icon">⚒️</span>
+                <span class="action-text">
+                  <strong>Herramientas Avanzadas</strong>
+                  <small id="cost-tech-herramientas">100 Alimento · 80 Oro · +30% y +15/viaje</small>
+                </span>
+              </button>
+              <button id="btn-tech-balistica" class="rts-btn action-btn tech-btn" type="button" data-tech="balistica">
+                <span class="action-icon">🎯</span>
+                <span class="action-text">
+                  <strong>Metalurgia y Balística</strong>
+                  <small id="cost-tech-balistica">120 Hierro · 100 Oro · +25% Daño</small>
+                </span>
+              </button>
+              <button id="btn-tech-blindaje" class="rts-btn action-btn tech-btn" type="button" data-tech="blindaje">
+                <span class="action-icon">🛡️</span>
+                <span class="action-text">
+                  <strong>Blindaje Reforzado</strong>
+                  <small id="cost-tech-blindaje">150 Hierro · 120 Oro · +25% HP</small>
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Vista: Torre de Vigilancia seleccionada -->
+          <section id="panel-tower" class="context-section hidden">
+            <div id="tower-portrait" class="panel-portrait tower-portrait">🗼</div>
+            <div class="panel-details">
+              <div class="panel-header-row">
+                <h2 id="tower-title" class="panel-title">Torre de Vigilancia</h2>
+                <span id="tower-status-badge" class="status-badge">Edad Antigua</span>
+                <span id="tower-hp-badge" class="hp-badge">350 / 350 HP</span>
+              </div>
+              <p id="tower-subtitle" class="panel-subtitle">
+                Defensa automática de largo alcance. Dispara flechas a los enemigos que se acerquen a tu base.
+              </p>
+              <div id="tower-build-box" class="queue-box hidden">
+                <div class="queue-header">
+                  <span>Progreso de construcción</span>
+                  <span id="tower-build-pct">0%</span>
+                </div>
+                <div class="progress-bar">
+                  <div id="tower-build-fill" class="progress-fill"></div>
+                </div>
+              </div>
+            </div>
+            <div class="panel-actions">
+              <div id="tower-stats-box" class="order-hint">
+                <strong>Armamento:</strong> Flechas<br />
+                <strong>Alcance:</strong> 16 · <strong>Daño:</strong> 18
+              </div>
+            </div>
+          </section>
+
+          <!-- Vista: Unidades seleccionadas (Aldeanos / Militares / Mixto) -->
+          <section id="panel-units" class="context-section hidden">
+            <div id="units-portrait" class="panel-portrait villager-portrait">🧑‍🌾</div>
+            <div class="panel-details">
+              <div class="panel-header-row">
+                <h2 id="units-panel-title" class="panel-title">Aldeano</h2>
+                <span id="units-stat-badge" class="status-badge">Recolección: 1.0x (2.0s)</span>
+                <span id="units-hp-badge" class="hp-badge">60 / 60 HP</span>
+                <span id="units-tech-badge" class="tech-badge">🔬 Tech: 0/3</span>
+              </div>
+              <p id="units-primary-status" class="panel-subtitle">Estado: Inactivo</p>
+              <div id="units-list" class="villager-chips"></div>
+            </div>
+            <div id="units-build-actions" class="panel-actions build-actions-group">
+              <button id="btn-build-barracks" class="rts-btn action-btn build-btn hidden" type="button">
+                <span class="action-icon">🏰</span>
+                <span class="action-text">
+                  <strong>Construir Cuartel</strong>
+                  <small>100 Hierro · 4s</small>
+                </span>
+              </button>
+              <button id="btn-build-factory" class="rts-btn action-btn build-btn hidden" type="button">
+                <span class="action-icon">🏭</span>
+                <span class="action-text">
+                  <strong>Construir Fábrica Pesada</strong>
+                  <small>150 Hierro · 50 Oro · 5s</small>
+                </span>
+              </button>
+              <button id="btn-build-university" class="rts-btn action-btn build-btn hidden" type="button">
+                <span class="action-icon">🔬</span>
+                <span class="action-text">
+                  <strong>Centro de Investigación</strong>
+                  <small>140 Hierro · 80 Oro · 5s</small>
+                </span>
+              </button>
+              <button id="btn-build-hangar" class="rts-btn action-btn build-btn hidden" type="button">
+                <span class="action-icon">🛫</span>
+                <span class="action-text">
+                  <strong>Construir Hangar Aéreo</strong>
+                  <small>180 Hierro · 100 Oro · 5s</small>
+                </span>
+              </button>
+              <button id="btn-build-tower" class="rts-btn action-btn build-btn hidden" type="button">
+                <span class="action-icon">🗼</span>
+                <span class="action-text">
+                  <strong>Construir Torre de Vigilancia</strong>
+                  <small>80 Hierro · 3.5s</small>
+                </span>
+              </button>
+              <button
+                id="btn-build-wall"
+                class="rts-btn action-btn build-btn hidden"
+                type="button"
+                title="Rotar con tecla R · Mantén Shift para colocar varias seguidas"
+              >
+                <span class="action-icon">🧱</span>
+                <span class="action-text">
+                  <strong>Muralla</strong>
+                  <small>25 Hierro · 2s (R girar)</small>
+                </span>
+              </button>
+              <button
+                id="btn-build-gate"
+                class="rts-btn action-btn build-btn hidden"
+                type="button"
+                title="Rotar con tecla R · Se abre automáticamente para aliados y bloquea enemigos"
+              >
+                <span class="action-icon">🚪</span>
+                <span class="action-text">
+                  <strong>Portón de Castillo</strong>
+                  <small>60 Hierro · 3s (R girar)</small>
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <!-- Vista: Recurso o Entidad Enemiga seleccionada (informativo) -->
+          <section id="panel-info" class="context-section hidden">
+            <div id="info-portrait" class="panel-portrait resource-portrait">🌾</div>
+            <div class="panel-details">
+              <div class="panel-header-row">
+                <h2 id="info-panel-title" class="panel-title">Granja de Alimento</h2>
+                <span id="info-panel-badge" class="status-badge">+10 por viaje</span>
+              </div>
+              <p id="info-panel-desc" class="panel-subtitle">
+                Selecciona uno o más aldeanos y haz clic derecho aquí para iniciar la recolección automática.
+              </p>
+            </div>
+          </section>
+
+          <!-- Acciones adicionales de estructura (Convertir en Puerta / Demoler +50%) -->
+          <div id="structure-extra-actions" class="panel-actions structure-extra-actions hidden">
+            <button
+              id="btn-convert-gate"
+              class="rts-btn action-btn hidden"
+              type="button"
+              title="Convertir en Puerta (10 Hierro): tus tropas pasan libremente y bloquea enemigos"
+            >
+              <span class="action-icon">🚪</span>
+              <span class="action-text">
+                <strong>Convertir en Puerta</strong>
+                <small>10 Hierro</small>
+              </span>
+            </button>
+            <button
+              id="btn-demolish-structure"
+              class="rts-btn action-btn demolish-btn hidden"
+              type="button"
+              title="Demoler Estructura (+50% Recursos · Tecla Supr)"
+            >
+              <span class="action-icon">💥</span>
+              <span class="action-text">
+                <strong>Demoler (+50%)</strong>
+                <small>Tecla Supr</small>
+              </span>
+            </button>
+          </div>
+        </footer>
+        </div>
+
+        <!-- Minimapa Táctico 2D (160x160 px) -->
+        <aside id="minimap-panel" aria-label="Minimapa táctico">
+          <div class="minimap-header">
+            <span>MINIMAPA</span>
+            <span id="wave-countdown" class="wave-timer grace" title="Tiempo restante hasta la próxima oleada enemiga">Tregua: 90s</span>
+          </div>
+          <div class="minimap-viewport">
+            <canvas id="minimap-canvas" width="160" height="160"></canvas>
+          </div>
+          <button id="btn-minimap-pause" class="minimap-btn pos-tr" type="button" title="Pausa (P)">⚙</button>
+          <button id="btn-minimap-center" class="minimap-btn pos-bl" type="button" title="Centrar en tu base (H)">🧭</button>
+          <button id="btn-minimap-zoom" class="minimap-btn pos-br" type="button" title="Alternar zoom de cámara">🔍</button>
+        </aside>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
