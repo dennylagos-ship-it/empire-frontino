@@ -4491,11 +4491,9 @@ export class GestorEntidades {
     const rutaModelo =
       epocaObjetivo === 1
         ? aldeano.esFemenino
-          ? 'characters/Casual_Female.gltf'
-          : 'characters/Casual_Male.gltf'
-        : aldeano.esFemenino
-        ? 'characters/Worker_Female.gltf'
-        : 'characters/Worker_Male.gltf';
+          ? 'mini/character-female-a.glb'
+          : 'mini/character-male-a.glb'
+        : 'mini/character-worker.glb';
 
     clonarPersonajeAnimado(rutaModelo, {
       alturaObjetivo: 1.25,
@@ -5325,23 +5323,23 @@ export class GestorEntidades {
     } else if (!esUnidadAerea && subtipo !== 'tanque' && subtipo !== 'mecha') {
       // Reemplazar infantería y exploradores por personajes 3D riggeados a escala real frente a puertas
       const mapaPersonajes = {
-        explorador: { ruta: 'characters/Ninja_Male.gltf', altura: 1.26, fuerza: 0.24, emisivo: null, arma: 'daga' },
-        lancero: { ruta: 'characters/Knight_Male.gltf', altura: 1.38, fuerza: 0.34, emisivo: null, arma: 'lanza' },
+        explorador: { ruta: 'mini/character-male-d.glb', altura: 1.26, fuerza: 0.24, emisivo: null, arma: 'daga' },
+        lancero: { ruta: 'mini/character-knight.glb', altura: 1.38, fuerza: 0.34, emisivo: null, arma: 'lanza' },
         infanteria: {
-          ruta: 'characters/BlueSoldier_Male.gltf',
+          ruta: 'mini/character-soldier.glb',
           altura: 1.36,
           fuerza: 0.28,
           emisivo: null,
           arma: 'rifle',
         },
         cibernetico: {
-          ruta: 'characters/Soldier_Male.gltf',
+          ruta: 'mini/character-robot.glb',
           altura: 1.44,
           fuerza: 0.25,
           emisivo: 0x06b6d4,
           arma: 'plasma',
         },
-        enemigo: { ruta: 'characters/Viking_Male.gltf', altura: 1.38, fuerza: 0.45, emisivo: null, arma: 'hacha' },
+        enemigo: { ruta: 'mini/character-raider.glb', altura: 1.38, fuerza: 0.45, emisivo: null, arma: 'hacha' },
       };
       const cfgChar = mapaPersonajes[subtipo] || mapaPersonajes.lancero;
       clonarPersonajeAnimado(cfgChar.ruta, {

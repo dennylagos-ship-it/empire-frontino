@@ -397,7 +397,16 @@ export async function clonarPersonajeAnimado(rutaRelativa, opciones = {}) {
         m.roughness = 0.78;
         m.metalness = 0.08;
 
-        if (esAnimal) {
+        if (m.map && m.map.image) {
+          // Personajes Kenney Mini Characters con colormap.png: conservar textura y aplicar tinte de facción
+          if (tinteHex !== null) {
+            m.map = obtenerTexturaFaccion(m.map, tinteHex);
+          }
+          if (emisivoHex !== null && m.emissive) {
+            m.emissive.setHex(emisivoHex);
+            m.emissiveIntensity = emisivoIntensidad;
+          }
+        } else if (esAnimal) {
           // Vaca: conservar manchas blancas/negras/rosadas pero levantando el negro puro
           if (nombre.includes('skin') || nombre.includes('black')) {
             m.color.setHex(0x2d2a2e);
@@ -485,7 +494,7 @@ export async function clonarPersonajeAnimado(rutaRelativa, opciones = {}) {
   if (tipoArma) {
     let mano = null;
     clon.traverse((o) => {
-      if (!mano && o.isBone && /(fist|hand)[._-]?r(ight)?$/i.test(o.name)) mano = o;
+      if (!mano && o.isBone && /(fist|hand|arm)[._-]?r(ight)?$/i.test(o.name)) mano = o;
     });
     if (mano) {
       const k = 1 / Math.max(0.0001, factor);
@@ -564,11 +573,28 @@ export async function clonarPersonajeAnimado(rutaRelativa, opciones = {}) {
   let accionActual = null;
   let nombreActual = null;
 
+  const aliasAnim = {
+    Idle: ['idle', 'static'],
+    Walk: ['walk'],
+    Run: ['sprint', 'walk'],
+    Punch: ['attack-melee-right', 'interact-right', 'walk'],
+    Sword_Slash: ['attack-melee-right', 'interact-right'],
+    Interact: ['interact-right', 'pick-up', 'attack-melee-right'],
+    Shoot: ['attack-melee-right', 'interact-right', 'idle'],
+  };
+
   const reproducir = (nombre, { fade = 0.16, velocidad = 1.0, reiniciar = false } = {}) => {
     let accion = acciones.get(nombre);
+    if (!accion && aliasAnim[nombre]) {
+      for (const alt of aliasAnim[nombre]) {
+        if (acciones.has(alt)) {
+          accion = acciones.get(alt);
+          break;
+        }
+      }
+    }
     if (!accion) {
-      // Fallback limpio si algún nombre varía
-      accion = acciones.get('Idle') || acciones.values().next().value;
+      accion = acciones.get('Idle') || acciones.get('idle') || acciones.values().next().value;
       if (!accion) return;
     }
     if (nombreActual === nombre && !reiniciar) {
