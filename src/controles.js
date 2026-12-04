@@ -50,6 +50,7 @@ export class SistemaControles {
     this.fantasmaUniversidad = this.gestorEntidades.crearFantasmaUniversidad();
     this.fantasmaTorre = this.gestorEntidades.crearFantasmaTorre();
     this.fantasmaVivienda = this.gestorEntidades.crearFantasmaVivienda();
+    this.fantasmaGranja = this.gestorEntidades.crearFantasmaGranja();
     this.fantasmaCentroUrbano = this.gestorEntidades.crearFantasmaCentroUrbano();
     this.fantasmaDeposito = this.gestorEntidades.crearFantasmaDeposito();
     this.fantasmaMuralla = this.gestorEntidades.crearFantasmaMuralla();
@@ -119,6 +120,7 @@ export class SistemaControles {
     this.fantasmaUniversidad.grupo.visible = false;
     this.fantasmaTorre.grupo.visible = false;
     this.fantasmaVivienda.grupo.visible = false;
+    this.fantasmaGranja.grupo.visible = false;
     this.fantasmaCentroUrbano.grupo.visible = false;
     this.fantasmaDeposito.grupo.visible = false;
     this.fantasmaMuralla.grupo.visible = false;
@@ -188,8 +190,9 @@ export class SistemaControles {
       this.poolFantasmasMuralla.push(this.gestorEntidades.crearFantasmaMuralla());
     }
 
-    const costeTotal = segmentos.length * COSTE_MURALLA_HIERRO;
-    const tieneHierro = this.economia.hierro >= costeTotal;
+    const cMuro = this.economia.obtenerCostoMuralla();
+    const costeTotal = segmentos.length * cMuro.cantidad;
+    const tieneRecurso = this.economia[cMuro.recurso] >= costeTotal;
     let todosValidos = true;
 
     for (let i = 0; i < this.poolFantasmasMuralla.length; i++) {
@@ -200,7 +203,7 @@ export class SistemaControles {
         if (!validoCelda) todosValidos = false;
         f.grupo.position.set(s.x, obtenerElevacionSuelo(s.x, s.z), s.z);
         f.grupo.rotation.y = s.anguloY;
-        f.setColorValido(validoCelda && tieneHierro);
+        f.setColorValido(validoCelda && tieneRecurso);
         f.grupo.visible = true;
       } else {
         f.grupo.visible = false;
@@ -210,10 +213,10 @@ export class SistemaControles {
     if (this.etiquetaCostoMuralla) {
       this.etiquetaCostoMuralla.textContent = `${segmentos.length} ${
         segmentos.length === 1 ? 'tramo' : 'tramos'
-      } — ${costeTotal} Hierro`;
+      } — ${costeTotal} ${cMuro.etiqueta}`;
       this.etiquetaCostoMuralla.style.left = `${clientX + 18}px`;
       this.etiquetaCostoMuralla.style.top = `${clientY - 14}px`;
-      this.etiquetaCostoMuralla.classList.toggle('insuficiente', !tieneHierro || !todosValidos);
+      this.etiquetaCostoMuralla.classList.toggle('insuficiente', !tieneRecurso || !todosValidos);
       this.etiquetaCostoMuralla.classList.remove('hidden');
     }
   }
@@ -393,6 +396,20 @@ export class SistemaControles {
     this._ocultarFantasmas();
     this.modoConstruccion = 'torre';
     this.fantasmaTorre.grupo.visible = true;
+    this.alCambiarModoConstruccion?.(this.modoConstruccion);
+    return true;
+  }
+
+  activarModoConstruccionGranja() {
+    const aldeanos = this.obtenerAldeanosSeleccionados();
+    if (aldeanos.length === 0) return false;
+    if (!this.economia.puedeConstruirGranja()) {
+      this.notificar?.('Madera insuficiente: necesitas 60 de Madera para construir una Granja.', 'error');
+      return false;
+    }
+    this._ocultarFantasmas();
+    this.modoConstruccion = 'granja';
+    this.fantasmaGranja.grupo.visible = true;
     this.alCambiarModoConstruccion?.(this.modoConstruccion);
     return true;
   }
@@ -731,6 +748,8 @@ export class SistemaControles {
         const edificio =
           this.modoConstruccion === 'vivienda'
             ? this.economia.colocarYConstruirVivienda(aldeanos, punto)
+            : this.modoConstruccion === 'granja'
+            ? this.economia.colocarYConstruirGranja(aldeanos, punto)
             : this.modoConstruccion === 'centro_urbano'
             ? this.economia.colocarYConstruirCentroUrbano(aldeanos, punto)
             : this.modoConstruccion === 'deposito'
@@ -815,6 +834,8 @@ export class SistemaControles {
         const fantasma =
           this.modoConstruccion === 'vivienda'
             ? this.fantasmaVivienda
+            : this.modoConstruccion === 'granja'
+            ? this.fantasmaGranja
             : this.modoConstruccion === 'centro_urbano'
             ? this.fantasmaCentroUrbano
             : this.modoConstruccion === 'deposito'
@@ -837,6 +858,8 @@ export class SistemaControles {
         const radio =
           this.modoConstruccion === 'vivienda'
             ? 2.1
+            : this.modoConstruccion === 'granja'
+            ? 2.55
             : this.modoConstruccion === 'centro_urbano'
             ? 3.9
             : this.modoConstruccion === 'deposito'
@@ -1150,6 +1173,9 @@ export class SistemaControles {
         ...this.gestorEntidades.centrosUrbanosJugador.filter(
           (tc) => tc.vivo && tc.enConstruccion
         ),
+        ...this.gestorEntidades.recursos.filter(
+          (r) => r.vivo && r.esGranjaConstruida && r.enConstruccion
+        ),
         ...this.gestorEntidades.murallas.filter(
           (mr) => mr.vivo && mr.bando === 'jugador' && mr.enConstruccion
         ),
@@ -1419,6 +1445,7 @@ export class SistemaControles {
       this.fantasmaUniversidad,
       this.fantasmaTorre,
       this.fantasmaVivienda,
+      this.fantasmaGranja,
       this.fantasmaCentroUrbano,
       this.fantasmaDeposito,
       this.fantasmaMuralla,

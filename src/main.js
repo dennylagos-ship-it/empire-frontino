@@ -44,6 +44,7 @@ const btnRestartGame = document.getElementById('btn-restart-game');
 const btnGameOverMenu = document.getElementById('btn-gameover-menu');
 
 // Barra superior HUD
+const resWoodEl = document.getElementById('res-wood');
 const resFoodEl = document.getElementById('res-food');
 const resIronEl = document.getElementById('res-iron');
 const resGoldEl = document.getElementById('res-gold');
@@ -165,6 +166,7 @@ const unitsPrimaryStatus = document.getElementById('units-primary-status');
 const unitsListEl = document.getElementById('units-list');
 const unitsBuildActions = document.getElementById('units-build-actions');
 const btnBuildHouse = document.getElementById('btn-build-house');
+const btnBuildFarm = document.getElementById('btn-build-farm');
 const btnBuildTC = document.getElementById('btn-build-tc');
 const btnBuildDepot = document.getElementById('btn-build-depot');
 const btnBuildBarracks = document.getElementById('btn-build-barracks');
@@ -180,6 +182,7 @@ const infoPanelTitle = document.getElementById('info-panel-title');
 const infoPanelBadge = document.getElementById('info-panel-badge');
 const infoPanelDesc = document.getElementById('info-panel-desc');
 const structureExtraActions = document.getElementById('structure-extra-actions');
+const btnReseedFarm = document.getElementById('btn-reseed-farm');
 const btnConvertGate = document.getElementById('btn-convert-gate');
 const btnDemolishStructure = document.getElementById('btn-demolish-structure');
 
@@ -574,12 +577,21 @@ function mostrarTextoFlotante(tipoRecurso, cantidad, posicionMundo) {
   const y = (-pos.y * 0.5 + 0.5) * window.innerHeight;
 
   const el = document.createElement('div');
-  const claseRes = tipoRecurso === 'oro' ? 'gold' : tipoRecurso === 'hierro' ? 'iron' : 'food';
+  const claseRes =
+    tipoRecurso === 'oro'
+      ? 'gold'
+      : tipoRecurso === 'hierro'
+      ? 'iron'
+      : tipoRecurso === 'madera'
+      ? 'gold'
+      : 'food';
   el.className = `floating-text ${claseRes}`;
   el.style.left = `${x + (Math.random() * 28 - 14)}px`;
   el.style.top = `${y}px`;
   el.textContent =
-    tipoRecurso === 'oro'
+    tipoRecurso === 'madera'
+      ? `+${cantidad} Madera`
+      : tipoRecurso === 'oro'
       ? `+${cantidad} Oro`
       : tipoRecurso === 'hierro'
       ? `+${cantidad} Hierro`
@@ -642,18 +654,44 @@ function poblarMapaBase(gestor) {
   // Base inicial del jugador en esquina suroeste (-148, 148)
   gestor.crearCentroUrbano(bx, bz, 'jugador');
 
-  // 2 nodos cercanos a la base inicial (1 Granja + 1 Mina)
-  gestor.crearGranjaAlimento(bx - 12.5, bz - 9.0, 'Granja de Alimento Inicial');
+  // Arranque temprano: 2 arbustos de bayas silvestres (300 Alimento c/u), 1 Mina de Hierro (800) y bosque talable cercano
+  gestor.crearArbustoBayas(bx - 11.5, bz - 8.5, 'Arbusto de Bayas Silvestres');
+  gestor.crearArbustoBayas(bx - 14.5, bz - 4.0, 'Arbusto de Bayas Silvestres');
   gestor.crearMinaHierro(bx + 13.0, bz - 10.0, 'Mina de Hierro Inicial');
 
-  // 8 nodos distribuidos por valles y colinas del mapa ampliado 400x400 (despejados del río y cumbres)
-  gestor.crearGranjaAlimento(-102.0, 92.0, 'Granja de las Praderas Oeste');
+  // Bosques maderables recolectables (150 Madera c/u) alrededor de la base y por el mapa 400x400
+  const arbolesBase = [
+    [bx - 16, bz + 8],
+    [bx - 19, bz + 4],
+    [bx - 13, bz + 12],
+    [bx - 21, bz + 10],
+    [bx + 15, bz + 10],
+    [bx + 19, bz + 6],
+    [bx + 12, bz + 14],
+    [bx + 4, bz - 17],
+    [bx - 2, bz - 19],
+    [-106, 98],
+    [-100, 94],
+    [-95, 102],
+    [-70, 120],
+    [-64, 116],
+    [-30, 32],
+    [-24, 28],
+    [28, -24],
+    [34, -20],
+    [98, -88],
+    [104, -92],
+  ];
+  for (const [ax, az] of arbolesBase) {
+    gestor.crearArbolRecolectable(ax, az, 'Árbol Maderable');
+  }
+
+  // Minas de Hierro (800 c/u) y Bayas silvestres distribuidas por el mapa 400x400
+  gestor.crearArbustoBayas(-102.0, 90.0, 'Arbusto de Bayas Oeste');
   gestor.crearMinaHierro(-64.0, 128.0, 'Mina de las Colinas Sur');
-  gestor.crearGranjaAlimento(-78.0, 22.0, 'Granja del Paso Oeste');
   gestor.crearMinaHierro(-26.0, 20.0, 'Mina del Puente Imperial');
-  gestor.crearGranjaAlimento(26.0, -20.0, 'Granja del Valle Central');
+  gestor.crearArbustoBayas(26.0, -20.0, 'Arbusto de Bayas Central');
   gestor.crearMinaHierro(64.0, -128.0, 'Mina de las Colinas Norte');
-  gestor.crearGranjaAlimento(102.0, -92.0, 'Granja de la Frontera Este');
   gestor.crearMinaHierro(78.0, -22.0, 'Mina del Paso Este');
 
   // 6 Vetas de Oro estratégicas en pasos de montaña y valles disputados
@@ -791,6 +829,7 @@ function iniciarNuevaPartida() {
     },
     alCambiarModoConstruccion: (modo) => {
       btnBuildHouse.classList.toggle('active-mode', modo === 'vivienda');
+      btnBuildFarm.classList.toggle('active-mode', modo === 'granja');
       btnBuildTC.classList.toggle('active-mode', modo === 'centro_urbano');
       btnBuildDepot.classList.toggle('active-mode', modo === 'deposito');
       btnBuildBarracks.classList.toggle('active-mode', modo === 'cuartel');
@@ -1104,6 +1143,24 @@ btnBuildHouse.addEventListener('click', () => {
   }
 });
 
+btnBuildFarm.addEventListener('click', () => {
+  if (estadoJuego !== 'jugando' || !controles) return;
+  if (controles.modoConstruccion === 'granja') {
+    controles.cancelarModoConstruccion(true);
+  } else {
+    controles.activarModoConstruccionGranja();
+  }
+});
+
+btnReseedFarm.addEventListener('click', () => {
+  if (estadoJuego !== 'jugando' || !controles || !economia) return;
+  const sel = controles.seleccion.entidades[0];
+  if (sel?.esGranjaConstruida && sel.agotada) {
+    economia.resembrarGranja(sel);
+    actualizarHUD(true);
+  }
+});
+
 btnBuildTC.addEventListener('click', () => {
   if (estadoJuego !== 'jugando' || !controles) return;
   if (controles.modoConstruccion === 'centro_urbano') {
@@ -1382,12 +1439,18 @@ function dibujarMinimapa() {
   mapaNature?.dibujarEnMinimapa(minimapCtx, mundoAMinimapa);
 
   for (const r of gestorEntidades.recursos) {
-    if (!niebla.estaExplorado(r.posicion.x, r.posicion.z)) continue;
+    if (!r.vivo || !niebla.estaExplorado(r.posicion.x, r.posicion.z)) continue;
     const { mx, my } = mundoAMinimapa(r.posicion.x, r.posicion.z);
     minimapCtx.fillStyle =
-      r.tipoRecurso === 'oro' ? '#f59e0b' : r.tipoRecurso === 'hierro' ? '#cbd5e1' : '#facc15';
+      r.tipoRecurso === 'madera'
+        ? '#15803d'
+        : r.tipoRecurso === 'oro'
+        ? '#f59e0b'
+        : r.tipoRecurso === 'hierro'
+        ? '#cbd5e1'
+        : '#facc15';
     minimapCtx.beginPath();
-    minimapCtx.arc(mx, my, r.tipoRecurso === 'oro' ? 3.1 : 2.7, 0, Math.PI * 2);
+    minimapCtx.arc(mx, my, r.tipoRecurso === 'madera' ? 1.9 : r.tipoRecurso === 'oro' ? 3.1 : 2.7, 0, Math.PI * 2);
     minimapCtx.fill();
   }
 
@@ -1568,6 +1631,7 @@ function dibujarMinimapa() {
 function actualizarHUD(forzarPanel = false) {
   if (!economia || !sistemaEpocas || !iaEnemiga || !controles) return;
 
+  resWoodEl.textContent = String(economia.madera);
   resFoodEl.textContent = String(economia.alimento);
   resIronEl.textContent = String(economia.hierro);
   resGoldEl.textContent = String(economia.oro);
@@ -1670,8 +1734,14 @@ function actualizarPanelContextual(forzar = false) {
     tipo !== 'recurso' && tipo !== 'enemigo' && tipo !== 'fortificacion'
   );
 
-  // Botones extra de estructura: Convertir en Puerta (10 Hierro) y Demoler (+50% Recursos)
+  // Botones extra de estructura: Resembrar Granja (40 Madera), Convertir en Puerta (10 Hierro) y Demoler (+50%)
   const entidadUnica = entidades.length === 1 ? entidades[0] : null;
+  const puedeResembrar = Boolean(
+    entidadUnica &&
+      entidadUnica.vivo &&
+      entidadUnica.esGranjaConstruida &&
+      entidadUnica.agotada
+  );
   const puedeConvertirPuerta = Boolean(
     entidadUnica &&
       entidadUnica.vivo &&
@@ -1680,7 +1750,14 @@ function actualizarPanelContextual(forzar = false) {
       !entidadUnica.enConstruccion
   );
   const puedeDemoler = Boolean(entidadUnica && economia.puedeDemolerEstructura(entidadUnica));
-  structureExtraActions.classList.toggle('hidden', !puedeConvertirPuerta && !puedeDemoler);
+  structureExtraActions.classList.toggle(
+    'hidden',
+    !puedeResembrar && !puedeConvertirPuerta && !puedeDemoler
+  );
+  btnReseedFarm.classList.toggle('hidden', !puedeResembrar);
+  if (puedeResembrar) {
+    btnReseedFarm.disabled = economia.madera < 40;
+  }
   btnConvertGate.classList.toggle('hidden', !puedeConvertirPuerta);
   if (puedeConvertirPuerta) {
     btnConvertGate.disabled = economia.hierro < 10;
@@ -1957,6 +2034,8 @@ function actualizarPanelContextual(forzar = false) {
     unitsBuildActions.classList.toggle('hidden', !tieneAldeanos);
     btnBuildHouse.classList.toggle('hidden', !tieneAldeanos);
     btnBuildHouse.disabled = !economia.puedeConstruirVivienda();
+    btnBuildFarm.classList.toggle('hidden', !tieneAldeanos);
+    btnBuildFarm.disabled = !economia.puedeConstruirGranja();
     btnBuildTC.classList.toggle('hidden', !tieneAldeanos);
     btnBuildTC.disabled = !economia.puedeConstruirCentroUrbano();
     btnBuildDepot.classList.toggle('hidden', !tieneAldeanos);
@@ -2075,21 +2154,30 @@ function actualizarPanelContextual(forzar = false) {
     }
   } else if (tipo === 'recurso' && entidades[0]) {
     const rec = entidades[0];
+    const esMadera = rec.tipoRecurso === 'madera';
     const esOro = rec.tipoRecurso === 'oro';
     const esHierro = rec.tipoRecurso === 'hierro';
-    const reservaActual = Math.round(rec.reserva ?? 2500);
-    const reservaMax = rec.reservaMax ?? 2500;
+    const reservaActual = Math.round(rec.reserva ?? 0);
+    const reservaMax = rec.reservaMax ?? 600;
     infoPortrait.classList.remove('enemy-portrait');
     infoPanelBadge.classList.remove('enemy');
-    infoPortrait.textContent = esOro ? '🪙' : esHierro ? '⛏' : '🌾';
+    infoPortrait.textContent = esMadera ? '🪵' : esOro ? '🪙' : esHierro ? '⛏' : rec.esBayas ? '🫐' : '🌾';
     infoPanelTitle.textContent = rec.nombre;
-    const cargaActual = economia.obtenerCargaPorViaje();
-    infoPanelBadge.textContent = `Reserva: ${reservaActual}/${reservaMax} · +${cargaActual}/viaje`;
-    infoPanelDesc.textContent = esOro
-      ? 'Veta estratégica de Oro / Energía. Esencial para construir Fábricas Pesadas, vehículos y avanzar a la Era Futura.'
+    const etiquetaRec = esMadera ? 'Madera' : esOro ? 'Oro' : esHierro ? 'Hierro' : 'Alimento';
+    infoPanelBadge.textContent = rec.agotada
+      ? 'Agotada — Resembrar (40 Madera)'
+      : `${etiquetaRec} restante: ${reservaActual} / ${reservaMax}`;
+    infoPanelDesc.textContent = esMadera
+      ? 'Árbol maderable: haz clic derecho con aldeanos para talar (+10 Madera por viaje). Al agotarse desaparece y libera el paso.'
+      : esOro
+      ? 'Veta estratégica de Oro (600 máx.). Al agotarse se derrumba y deja un cráter vacío; construye un Depósito cerca.'
       : esHierro
-      ? 'Mina abundante de hierro con regeneración progresiva. Haz clic derecho con aldeanos para recolectar.'
-      : 'Granja fértil de alimento con regeneración progresiva. Haz clic derecho con aldeanos para recolectar.';
+      ? 'Mina de Hierro (800 máx.). Al agotarse se derrumba; explora el mapa 400×400 para encontrar nuevas minas.'
+      : rec.esBayas
+      ? 'Arbusto de bayas silvestres (300 Alimento) para tu arranque temprano. Construye Granjas con 60 Madera para sostener tu economía.'
+      : rec.agotada
+      ? 'Parcela cosechada y seca. Haz clic en "Resembrar Granja (40 Madera)" para recuperar 600 de Alimento o demuélela.'
+      : 'Granja cultivada (600 Alimento · máx. 2 aldeanos simultáneos). Al agotarse podrás resembrarla por 40 Madera.';
   } else if (tipo === 'fortificacion' && entidades[0]) {
     const fort = entidades[0];
     const esPorton = fort.tipo === 'porton';

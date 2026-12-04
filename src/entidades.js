@@ -2094,7 +2094,7 @@ export class GestorEntidades {
       enConstruccion,
       progresoConstruccion: enConstruccion ? 0 : 3.5,
       tiempoConstruccion: 3.5,
-      almacen: { alimento: 0, hierro: 0, oro: 0 },
+      almacen: { madera: 0, alimento: 0, hierro: 0, oro: 0 },
       temporizadorEnvio: 0,
       carreta: null,
       temporizadorReemplazoCarreta: 0,
@@ -2251,7 +2251,7 @@ export class GestorEntidades {
       seleccionado: false,
       deposito,
       estado: 'esperando', // 'esperando' | 'entregando' | 'regresando'
-      carga: { alimento: 0, hierro: 0, oro: 0 },
+      carga: { madera: 0, alimento: 0, hierro: 0, oro: 0 },
       centroObjetivo: null,
       velocidadMovimiento: 6.2,
       rutaWaypoints: [],
@@ -3896,7 +3896,194 @@ export class GestorEntidades {
   /**
    * Crea un nodo de Granja de Alimento.
    */
-  crearGranjaAlimento(x, z, nombre = 'Granja de Alimento') {
+  /**
+   * Crea un árbol recolectable (150 de Madera) que desaparece al agotarse y libera su celda A*.
+   */
+  crearArbolRecolectable(x, z, nombre = 'Árbol Maderable') {
+    const grupo = new THREE.Group();
+    grupo.position.set(x, obtenerElevacionSuelo(x, z), z);
+
+    const matTronco = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.94, flatShading: true });
+    const matCopa1 = new THREE.MeshStandardMaterial({ color: 0x2f6b2f, roughness: 0.88, flatShading: true });
+    const matCopa2 = new THREE.MeshStandardMaterial({ color: 0x3f8434, roughness: 0.88, flatShading: true });
+
+    const tronco = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 2.2, 6), matTronco);
+    tronco.position.y = 1.1;
+    const copaInf = new THREE.Mesh(new THREE.ConeGeometry(1.45, 2.5, 6), matCopa1);
+    copaInf.position.y = 2.65;
+    const copaSup = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.0, 6), matCopa2);
+    copaSup.position.y = 4.05;
+    grupo.add(tronco, copaInf, copaSup);
+
+    const anilloSeleccion = crearAnilloSeleccion(1.4, 1.68, 0xa16207);
+    grupo.add(anilloSeleccion);
+
+    const entidad = {
+      id: `arbol-${this.recursos.length + 1}`,
+      tipo: 'recurso',
+      bando: 'neutral',
+      tipoRecurso: 'madera',
+      nombre,
+      mesh: grupo,
+      anilloSeleccion,
+      posicion: grupo.position,
+      radio: 1.45,
+      reserva: 150,
+      reservaMax: 150,
+      vivo: true,
+      seleccionado: false,
+    };
+
+    etiquetarEntidad(grupo, entidad, true);
+    this.escena.add(grupo);
+    this.recursos.push(entidad);
+    return entidad;
+  }
+
+  /**
+   * Crea un arbusto de bayas silvestres (300 de Alimento) para el arranque temprano.
+   */
+  crearArbustoBayas(x, z, nombre = 'Arbusto de Bayas') {
+    const grupo = new THREE.Group();
+    grupo.position.set(x, obtenerElevacionSuelo(x, z), z);
+
+    const matArbusto = new THREE.MeshStandardMaterial({ color: 0x3b7a2c, roughness: 0.9, flatShading: true });
+    const matBaya = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55, flatShading: true });
+
+    for (const [bx, by, bz, r] of [
+      [0, 0.72, 0, 0.95],
+      [-0.78, 0.52, 0.35, 0.68],
+      [0.72, 0.55, -0.28, 0.7],
+      [0.18, 0.5, 0.72, 0.62],
+    ]) {
+      const mata = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), matArbusto);
+      mata.position.set(bx, by, bz);
+      grupo.add(mata);
+    }
+    for (const [rx, ry, rz] of [
+      [0.3, 1.35, 0.35],
+      [-0.45, 1.2, 0.45],
+      [0.65, 0.95, 0.25],
+      [-0.85, 0.95, 0.55],
+      [0.1, 1.05, 0.95],
+      [0.45, 1.1, -0.45],
+    ]) {
+      const baya = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 0), matBaya);
+      baya.position.set(rx, ry, rz);
+      baya.userData.ignorarContorno = true;
+      grupo.add(baya);
+    }
+
+    const anilloSeleccion = crearAnilloSeleccion(1.65, 1.92, 0xfacc15);
+    grupo.add(anilloSeleccion);
+
+    const entidad = {
+      id: `bayas-${this.recursos.length + 1}`,
+      tipo: 'recurso',
+      bando: 'neutral',
+      tipoRecurso: 'alimento',
+      esBayas: true,
+      nombre,
+      mesh: grupo,
+      anilloSeleccion,
+      posicion: grupo.position,
+      radio: 1.65,
+      reserva: 300,
+      reservaMax: 300,
+      vivo: true,
+      seleccionado: false,
+    };
+
+    etiquetarEntidad(grupo, entidad, true);
+    this.escena.add(grupo);
+    this.recursos.push(entidad);
+    return entidad;
+  }
+
+  crearFantasmaGranja() {
+    const grupo = new THREE.Group();
+    const matFantasma = new THREE.MeshBasicMaterial({
+      color: 0x4ade80,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+    });
+    const parcela = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.4, 4.4), matFantasma);
+    parcela.position.y = 0.2;
+    grupo.add(parcela);
+    const borde = new THREE.Mesh(
+      new THREE.RingGeometry(2.55, 2.9, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    );
+    borde.rotation.x = -Math.PI / 2;
+    borde.position.y = 0.08;
+    grupo.add(borde);
+    grupo.visible = false;
+    this.escena.add(grupo);
+    return {
+      grupo,
+      setColorValido(valido) {
+        const hex = valido ? 0x4ade80 : 0xef4444;
+        matFantasma.color.setHex(hex);
+        borde.material.color.setHex(hex);
+      },
+    };
+  }
+
+  /**
+   * Agota un nodo de recurso al llegar a 0:
+   * - Árbol / Bayas: desaparece de la escena y libera su celda A*.
+   * - Mina / Veta de Oro: deja un cráter/roca vacía no recolectable y actualiza A*.
+   * - Granja construida: queda seca/cosechada lista para Resembrar (40 Madera) o demoler.
+   */
+  agotarNodoRecurso(recurso) {
+    if (!recurso || !recurso.vivo) return;
+
+    if (recurso.esGranjaConstruida) {
+      recurso.reserva = 0;
+      recurso.agotada = true;
+      recurso.mesh.traverse((h) => {
+        if (h.isMesh && h.userData.esCultivoGranja && h.material) {
+          h.material.color.setHex(0x8c7146);
+        }
+      });
+      return;
+    }
+
+    const pos = recurso.posicion.clone();
+    const eraMina = recurso.tipoRecurso === 'hierro' || recurso.tipoRecurso === 'oro';
+
+    recurso.vivo = false;
+    recurso.seleccionado = false;
+    if (recurso.mesh?.parent) {
+      this.escena.remove(recurso.mesh);
+    }
+    const idx = this.recursos.indexOf(recurso);
+    if (idx !== -1) this.recursos.splice(idx, 1);
+
+    if (eraMina) {
+      // Dejar un cráter/roca vacía no recolectable en el lugar de la mina agotada
+      const crater = new THREE.Group();
+      crater.position.copy(pos);
+      const matCrater = new THREE.MeshStandardMaterial({ color: 0x4b4640, roughness: 1, flatShading: true });
+      const disco = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 0.14, 10), matCrater);
+      disco.position.y = 0.07;
+      const escombro = new THREE.Mesh(new THREE.DodecahedronGeometry(0.65, 0), matCrater);
+      escombro.position.set(0.55, 0.3, -0.35);
+      crater.add(disco, escombro);
+      this.escena.add(crater);
+    }
+
+    this.navegacion?.actualizarMapaNavegacion();
+  }
+
+  crearGranjaAlimento(x, z, nombre = 'Granja de Alimento', bando = 'jugador', enConstruccion = true) {
     const grupo = new THREE.Group();
     grupo.position.set(x, obtenerElevacionSuelo(x, z), z);
 
@@ -3906,29 +4093,32 @@ export class GestorEntidades {
     const matMadera = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.9 });
     const matTechoGranero = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.8 });
 
+    const modeloEpoca1 = new THREE.Group();
     const parcela = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.22, 4.4), matTierra);
     parcela.position.y = 0.11;
-    grupo.add(parcela);
+    modeloEpoca1.add(parcela);
 
     for (let i = -1.45; i <= 1.45; i += 0.72) {
       const filaBase = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.25, 0.34), matHojas);
       filaBase.position.set(0, 0.3, i);
-      grupo.add(filaBase);
+      filaBase.userData.esCultivoGranja = true;
+      modeloEpoca1.add(filaBase);
 
       for (let j = -1.35; j <= 1.35; j += 0.68) {
         const espiga = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.65, 5), matCultivo);
         espiga.position.set(j, 0.65, i);
-        grupo.add(espiga);
+        espiga.userData.esCultivoGranja = true;
+        modeloEpoca1.add(espiga);
       }
     }
 
     const silo = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.6, 1.35, 10), matMadera);
     silo.position.set(-1.65, 0.78, -1.65);
-    grupo.add(silo);
+    modeloEpoca1.add(silo);
 
     const techoSilo = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.7, 10), matTechoGranero);
     techoSilo.position.set(-1.65, 1.8, -1.65);
-    grupo.add(techoSilo);
+    modeloEpoca1.add(techoSilo);
 
     for (const [cx, cz] of [
       [2.05, 2.05],
@@ -3937,25 +4127,47 @@ export class GestorEntidades {
     ]) {
       const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.75, 6), matMadera);
       poste.position.set(cx, 0.48, cz);
-      grupo.add(poste);
+      modeloEpoca1.add(poste);
+    }
+
+    const andamio = construirAndamioConstruccion();
+    andamio.scale.set(1.0, 0.7, 1.0);
+    if (enConstruccion) {
+      modeloEpoca1.scale.y = 0.2;
+      andamio.visible = true;
+    } else {
+      andamio.visible = false;
     }
 
     const anilloSeleccion = crearAnilloSeleccion(2.65, 2.95, 0xfacc15);
-    grupo.add(anilloSeleccion);
+    grupo.add(modeloEpoca1, andamio, anilloSeleccion);
 
     const entidad = {
       id: `granja-${this.recursos.length + 1}`,
       tipo: 'recurso',
-      bando: 'neutral',
+      bando,
+      esEdificio: true,
+      esGranjaConstruida: true,
       tipoRecurso: 'alimento',
       nombre,
       mesh: grupo,
+      modeloEpoca1,
+      andamio,
       anilloSeleccion,
       posicion: grupo.position,
       radio: 2.55,
-      reserva: 2500,
-      reservaMax: 2500,
-      tasaRegeneracion: 2.0,
+      radioVisionNiebla: 12,
+      alturaBarraHp: 3.2,
+      hp: enConstruccion ? 40 : 150,
+      maxHp: 150,
+      hpBaseConstruccion: 40,
+      enConstruccion,
+      progresoConstruccion: enConstruccion ? 0 : 3.0,
+      tiempoConstruccion: 3.0,
+      reserva: 600,
+      reservaMax: 600,
+      agotada: false,
+      maxAldeanos: 2,
       vivo: true,
       seleccionado: false,
     };
@@ -4042,9 +4254,8 @@ export class GestorEntidades {
       anilloSeleccion,
       posicion: grupo.position,
       radio: 2.3,
-      reserva: 2500,
-      reservaMax: 2500,
-      tasaRegeneracion: 1.5,
+      reserva: 800,
+      reservaMax: 800,
       vivo: true,
       seleccionado: false,
     };
@@ -4114,9 +4325,8 @@ export class GestorEntidades {
       anilloSeleccion,
       posicion: grupo.position,
       radio: 2.3,
-      reserva: 2500,
-      reservaMax: 2500,
-      tasaRegeneracion: 1.2,
+      reserva: 600,
+      reservaMax: 600,
       vivo: true,
       seleccionado: false,
     };
@@ -5220,6 +5430,9 @@ export class GestorEntidades {
       const idx = this.centrosUrbanosJugador.indexOf(entidad);
       if (idx !== -1) this.centrosUrbanosJugador.splice(idx, 1);
       this.centroUrbano = this.centrosUrbanosJugador.find((tc) => tc.vivo) || null;
+    } else if (entidad.tipo === 'recurso') {
+      const idx = this.recursos.indexOf(entidad);
+      if (idx !== -1) this.recursos.splice(idx, 1);
     }
 
     if (entidad.esEdificio) {

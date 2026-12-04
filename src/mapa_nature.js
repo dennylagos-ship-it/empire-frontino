@@ -1113,7 +1113,7 @@ export class MapaNature {
       if (r.mesh.userData.vestidoKenney) continue;
       r.mesh.userData.vestidoKenney = true;
 
-      if (r.tipoRecurso === 'alimento') {
+      if (r.tipoRecurso === 'alimento' && !r.esBayas) {
         await this._vestirGranja(r);
       } else if (r.tipoRecurso === 'hierro') {
         await this._vestirMinaHierro(r);

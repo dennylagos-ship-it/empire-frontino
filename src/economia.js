@@ -9,7 +9,8 @@ export const COSTE_EXPLORADOR_ALIMENTO = UNIDAD_EXPLORADOR.costeAlimento;
 export const CARGA_POR_VIAJE = 10;
 export const TIEMPO_RECOLECCION_BASE = 2.0;
 
-export const COSTE_CUARTEL_HIERRO = 100;
+export const COSTE_CUARTEL_MADERA = 100;
+export const COSTE_CUARTEL_HIERRO = 40;
 export const TIEMPO_CONSTRUCCION_CUARTEL = 4.0;
 export const COSTE_FABRICA_HIERRO = 150;
 export const COSTE_FABRICA_ORO = 50;
@@ -20,19 +21,23 @@ export const TIEMPO_CONSTRUCCION_HANGAR = 5.0;
 export const COSTE_UNIVERSIDAD_HIERRO = 140;
 export const COSTE_UNIVERSIDAD_ORO = 80;
 export const TIEMPO_CONSTRUCCION_UNIVERSIDAD = 5.0;
-export const COSTE_TORRE_HIERRO = 80;
+export const COSTE_TORRE_MADERA = 60;
+export const COSTE_TORRE_HIERRO = 40;
 export const TIEMPO_CONSTRUCCION_TORRE = 3.5;
-export const COSTE_VIVIENDA_ALIMENTO = 40;
-export const COSTE_VIVIENDA_HIERRO = 30;
-export const COSTE_CENTRO_HIERRO = 250;
-export const COSTE_CENTRO_ORO = 150;
-export const COSTE_DEPOSITO_HIERRO = 90;
-export const COSTE_DEPOSITO_ORO = 30;
+export const COSTE_VIVIENDA_MADERA = 50;
+export const COSTE_GRANJA_MADERA = 60;
+export const COSTE_RESEMBRAR_GRANJA_MADERA = 40;
+export const COSTE_CENTRO_MADERA = 200;
+export const COSTE_CENTRO_HIERRO = 150;
+export const COSTE_CENTRO_ORO = 100;
+export const COSTE_DEPOSITO_MADERA = 80;
+export const COSTE_DEPOSITO_HIERRO = 20;
 export const COSTE_REEMPLAZO_CARRETA_ALIMENTO = 25;
 export const POBLACION_TOPE_ABSOLUTO = 100;
 export const POBLACION_POR_CENTRO = 10;
 export const POBLACION_POR_VIVIENDA = 8;
-export const COSTE_MURALLA_HIERRO = 25;
+export const COSTE_MURALLA_MADERA_EP1 = 15;
+export const COSTE_MURALLA_HIERRO = 20;
 export const TIEMPO_CONSTRUCCION_MURALLA = 2.0;
 export const COSTE_CONVERSION_PUERTA_HIERRO = 10;
 export const COSTE_PORTON_HIERRO = 60;
@@ -58,8 +63,9 @@ export class SistemaEconomia {
     this.navegacion = null;
     this._ultimoAvisoSinHierro = 0;
 
-    this.alimento = 250;
-    this.hierro = 200;
+    this.madera = 200;
+    this.alimento = 200;
+    this.hierro = 100;
     this.oro = 50;
 
     // Cola de producción legacy (sincronizada con el Centro Urbano principal)
@@ -224,15 +230,72 @@ export class SistemaEconomia {
   // --- Construcción de Cuarteles y Torres de Vigilancia ---
 
   puedeConstruirCuartel() {
-    return this.hierro >= COSTE_CUARTEL_HIERRO;
+    return this.madera >= COSTE_CUARTEL_MADERA && this.hierro >= COSTE_CUARTEL_HIERRO;
   }
 
   puedeConstruirTorre() {
-    return this.hierro >= COSTE_TORRE_HIERRO;
+    return this.madera >= COSTE_TORRE_MADERA && this.hierro >= COSTE_TORRE_HIERRO;
+  }
+
+  obtenerCostoMuralla() {
+    const ep = this.sistemaEpocas?.epocaActual ?? 1;
+    return ep === 1
+      ? { recurso: 'madera', etiqueta: 'Madera', cantidad: COSTE_MURALLA_MADERA_EP1 }
+      : { recurso: 'hierro', etiqueta: 'Hierro', cantidad: COSTE_MURALLA_HIERRO };
   }
 
   puedeConstruirMuralla() {
-    return this.hierro >= COSTE_MURALLA_HIERRO;
+    const c = this.obtenerCostoMuralla();
+    return this[c.recurso] >= c.cantidad;
+  }
+
+  puedeConstruirGranja() {
+    return this.madera >= COSTE_GRANJA_MADERA;
+  }
+
+  colocarYConstruirGranja(aldeanos, punto) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+    if (!this.puedeConstruirGranja()) {
+      this.notificar?.(`Madera insuficiente: necesitas ${COSTE_GRANJA_MADERA} de Madera para una Granja.`, 'error');
+      return null;
+    }
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 2.55)) {
+      this.notificar?.('No se puede construir la Granja aquí: terreno ocupado o empinado.', 'error');
+      return null;
+    }
+    this.madera -= COSTE_GRANJA_MADERA;
+    const granja = this.gestorEntidades.crearGranjaAlimento(
+      punto.x,
+      punto.z,
+      'Granja de Alimento',
+      'jugador',
+      true
+    );
+    this.ordenarConstruir(aldeanos, granja);
+    this.notificar?.('🌾 Construcción de Granja iniciada (600 Alimento · máx. 2 aldeanos).', 'info');
+    return granja;
+  }
+
+  resembrarGranja(granja) {
+    if (!granja || !granja.vivo || !granja.esGranjaConstruida || !granja.agotada) return false;
+    if (this.madera < COSTE_RESEMBRAR_GRANJA_MADERA) {
+      this.notificar?.(
+        `Madera insuficiente: necesitas ${COSTE_RESEMBRAR_GRANJA_MADERA} de Madera para resembrar la Granja.`,
+        'error'
+      );
+      return false;
+    }
+    this.madera -= COSTE_RESEMBRAR_GRANJA_MADERA;
+    granja.reserva = granja.reservaMax || 600;
+    granja.agotada = false;
+    granja.mesh.traverse((h) => {
+      if (h.isMesh && h.userData.esCultivoGranja && h.material) {
+        h.material.color.setHex(h.geometry?.type === 'ConeGeometry' ? 0xdca523 : 0x65a30d);
+      }
+    });
+    this.audio?.reproducirConstruccion();
+    this.notificar?.('🌾 Granja resembrada (+600 Alimento · -40 Madera).', 'info');
+    return true;
   }
 
   puedeConstruirPorton() {
@@ -275,16 +338,17 @@ export class SistemaEconomia {
       return [];
     }
 
-    const costeTotal = validos.length * COSTE_MURALLA_HIERRO;
-    if (this.hierro < costeTotal) {
+    const cMuro = this.obtenerCostoMuralla();
+    const costeTotal = validos.length * cMuro.cantidad;
+    if (this[cMuro.recurso] < costeTotal) {
       this.notificar?.(
-        `Hierro insuficiente: necesitas ${costeTotal} de Hierro para ${validos.length} tramos.`,
+        `${cMuro.etiqueta} insuficiente: necesitas ${costeTotal} de ${cMuro.etiqueta} para ${validos.length} tramos.`,
         'error'
       );
       return [];
     }
 
-    this.hierro -= costeTotal;
+    this[cMuro.recurso] -= costeTotal;
     const creadas = [];
     for (const s of validos) {
       const m = this.gestorEntidades.crearMuralla(s.x, s.z, s.anguloY, 'jugador', true);
@@ -293,7 +357,7 @@ export class SistemaEconomia {
     this.gestorEntidades.actualizarConexionesMurallas();
     this.ordenarConstruir(aldeanos, creadas[0]);
     this.notificar?.(
-      `🧱 Hilera de ${creadas.length} ${creadas.length === 1 ? 'muralla' : 'murallas'} iniciada (-${costeTotal} Hierro).`,
+      `🧱 Hilera de ${creadas.length} ${creadas.length === 1 ? 'muralla' : 'murallas'} iniciada (-${costeTotal} ${cMuro.etiqueta}).`,
       'info'
     );
     return creadas;
@@ -334,14 +398,14 @@ export class SistemaEconomia {
   }
 
   puedeConstruirVivienda() {
-    return this.alimento >= COSTE_VIVIENDA_ALIMENTO && this.hierro >= COSTE_VIVIENDA_HIERRO;
+    return this.madera >= COSTE_VIVIENDA_MADERA;
   }
 
   colocarYConstruirVivienda(aldeanos, punto) {
     if (!aldeanos || aldeanos.length === 0) return null;
     if (!this.puedeConstruirVivienda()) {
       this.notificar?.(
-        `Recursos insuficientes: necesitas ${COSTE_VIVIENDA_ALIMENTO} Alimento y ${COSTE_VIVIENDA_HIERRO} Hierro para una Vivienda.`,
+        `Madera insuficiente: necesitas ${COSTE_VIVIENDA_MADERA} de Madera para una Vivienda.`,
         'error'
       );
       return null;
@@ -350,8 +414,7 @@ export class SistemaEconomia {
       this.notificar?.('No se puede construir la Vivienda aquí: terreno ocupado o empinado.', 'error');
       return null;
     }
-    this.alimento -= COSTE_VIVIENDA_ALIMENTO;
-    this.hierro -= COSTE_VIVIENDA_HIERRO;
+    this.madera -= COSTE_VIVIENDA_MADERA;
     const vivienda = this.gestorEntidades.crearVivienda(punto.x, punto.z, 'jugador', true);
     this.ordenarConstruir(aldeanos, vivienda);
     this.notificar?.('🏠 Construcción de Vivienda iniciada (+8 población).', 'info');
@@ -359,14 +422,18 @@ export class SistemaEconomia {
   }
 
   puedeConstruirCentroUrbano() {
-    return this.hierro >= COSTE_CENTRO_HIERRO && this.oro >= COSTE_CENTRO_ORO;
+    return (
+      this.madera >= COSTE_CENTRO_MADERA &&
+      this.hierro >= COSTE_CENTRO_HIERRO &&
+      this.oro >= COSTE_CENTRO_ORO
+    );
   }
 
   colocarYConstruirCentroUrbano(aldeanos, punto) {
     if (!aldeanos || aldeanos.length === 0) return null;
     if (!this.puedeConstruirCentroUrbano()) {
       this.notificar?.(
-        `Recursos insuficientes: necesitas ${COSTE_CENTRO_HIERRO} Hierro y ${COSTE_CENTRO_ORO} Oro para un Centro Urbano.`,
+        `Recursos insuficientes: necesitas ${COSTE_CENTRO_MADERA} Madera, ${COSTE_CENTRO_HIERRO} Hierro y ${COSTE_CENTRO_ORO} Oro para un Centro Urbano.`,
         'error'
       );
       return null;
@@ -375,6 +442,7 @@ export class SistemaEconomia {
       this.notificar?.('No se puede fundar el Centro Urbano aquí: terreno ocupado o empinado.', 'error');
       return null;
     }
+    this.madera -= COSTE_CENTRO_MADERA;
     this.hierro -= COSTE_CENTRO_HIERRO;
     this.oro -= COSTE_CENTRO_ORO;
     const centro = this.gestorEntidades.crearCentroUrbano(punto.x, punto.z, 'jugador', true);
@@ -384,14 +452,14 @@ export class SistemaEconomia {
   }
 
   puedeConstruirDeposito() {
-    return this.hierro >= COSTE_DEPOSITO_HIERRO && this.oro >= COSTE_DEPOSITO_ORO;
+    return this.madera >= COSTE_DEPOSITO_MADERA && this.hierro >= COSTE_DEPOSITO_HIERRO;
   }
 
   colocarYConstruirDeposito(aldeanos, punto) {
     if (!aldeanos || aldeanos.length === 0) return null;
     if (!this.puedeConstruirDeposito()) {
       this.notificar?.(
-        `Recursos insuficientes: necesitas ${COSTE_DEPOSITO_HIERRO} Hierro y ${COSTE_DEPOSITO_ORO} Oro para un Depósito de Recursos.`,
+        `Recursos insuficientes: necesitas ${COSTE_DEPOSITO_MADERA} Madera y ${COSTE_DEPOSITO_HIERRO} Hierro para un Depósito de Recursos.`,
         'error'
       );
       return null;
@@ -400,8 +468,8 @@ export class SistemaEconomia {
       this.notificar?.('No se puede construir el Depósito aquí: terreno ocupado o empinado.', 'error');
       return null;
     }
+    this.madera -= COSTE_DEPOSITO_MADERA;
     this.hierro -= COSTE_DEPOSITO_HIERRO;
-    this.oro -= COSTE_DEPOSITO_ORO;
     const deposito = this.gestorEntidades.crearDepositoRecursos(punto.x, punto.z, 'jugador', true);
     this.ordenarConstruir(aldeanos, deposito);
     this.notificar?.('📦 Construcción de Depósito de Recursos iniciada (incluye Carreta automática).', 'info');
@@ -455,22 +523,24 @@ export class SistemaEconomia {
 
   obtenerReembolsoDemolicion(entidad) {
     const tabla = {
-      centro_urbano: { hierro: COSTE_CENTRO_HIERRO, oro: COSTE_CENTRO_ORO, alimento: 0 },
-      vivienda: { hierro: COSTE_VIVIENDA_HIERRO, oro: 0, alimento: COSTE_VIVIENDA_ALIMENTO },
-      deposito: { hierro: COSTE_DEPOSITO_HIERRO, oro: COSTE_DEPOSITO_ORO, alimento: 0 },
-      cuartel: { hierro: COSTE_CUARTEL_HIERRO, oro: 0, alimento: 0 },
-      fabrica: { hierro: COSTE_FABRICA_HIERRO, oro: COSTE_FABRICA_ORO, alimento: 0 },
-      hangar: { hierro: COSTE_HANGAR_HIERRO, oro: COSTE_HANGAR_ORO, alimento: 0 },
-      universidad: { hierro: COSTE_UNIVERSIDAD_HIERRO, oro: COSTE_UNIVERSIDAD_ORO, alimento: 0 },
-      torre: { hierro: COSTE_TORRE_HIERRO, oro: 0, alimento: 0 },
-      muralla: { hierro: COSTE_MURALLA_HIERRO, oro: 0, alimento: 0 },
-      porton: { hierro: COSTE_PORTON_HIERRO, oro: 0, alimento: 0 },
+      centro_urbano: { madera: COSTE_CENTRO_MADERA, hierro: COSTE_CENTRO_HIERRO, oro: COSTE_CENTRO_ORO, alimento: 0 },
+      vivienda: { madera: COSTE_VIVIENDA_MADERA, hierro: 0, oro: 0, alimento: 0 },
+      deposito: { madera: COSTE_DEPOSITO_MADERA, hierro: COSTE_DEPOSITO_HIERRO, oro: 0, alimento: 0 },
+      recurso: { madera: COSTE_GRANJA_MADERA, hierro: 0, oro: 0, alimento: 0 },
+      cuartel: { madera: COSTE_CUARTEL_MADERA, hierro: COSTE_CUARTEL_HIERRO, oro: 0, alimento: 0 },
+      fabrica: { madera: 0, hierro: COSTE_FABRICA_HIERRO, oro: COSTE_FABRICA_ORO, alimento: 0 },
+      hangar: { madera: 0, hierro: COSTE_HANGAR_HIERRO, oro: COSTE_HANGAR_ORO, alimento: 0 },
+      universidad: { madera: 0, hierro: COSTE_UNIVERSIDAD_HIERRO, oro: COSTE_UNIVERSIDAD_ORO, alimento: 0 },
+      torre: { madera: COSTE_TORRE_MADERA, hierro: COSTE_TORRE_HIERRO, oro: 0, alimento: 0 },
+      muralla: { madera: COSTE_MURALLA_MADERA_EP1, hierro: 0, oro: 0, alimento: 0 },
+      porton: { madera: 0, hierro: COSTE_PORTON_HIERRO, oro: 0, alimento: 0 },
     };
-    const base = tabla[entidad?.tipo] || { hierro: 0, oro: 0, alimento: 0 };
+    const base = tabla[entidad?.tipo] || { madera: 0, hierro: 0, oro: 0, alimento: 0 };
     return {
-      hierro: Math.round(base.hierro * 0.5),
-      oro: Math.round(base.oro * 0.5),
-      alimento: Math.round(base.alimento * 0.5),
+      madera: Math.round((base.madera || 0) * 0.5),
+      hierro: Math.round((base.hierro || 0) * 0.5),
+      oro: Math.round((base.oro || 0) * 0.5),
+      alimento: Math.round((base.alimento || 0) * 0.5),
     };
   }
 
@@ -478,6 +548,7 @@ export class SistemaEconomia {
     if (!this.puedeDemolerEstructura(entidad)) return false;
 
     const reembolso = this.obtenerReembolsoDemolicion(entidad);
+    this.madera += reembolso.madera;
     this.hierro += reembolso.hierro;
     this.oro += reembolso.oro;
     this.alimento += reembolso.alimento;
@@ -489,6 +560,7 @@ export class SistemaEconomia {
     this.gestorEntidades.eliminarEntidad(entidad);
 
     const partes = [];
+    if (reembolso.madera > 0) partes.push(`+${reembolso.madera} Madera`);
     if (reembolso.hierro > 0) partes.push(`+${reembolso.hierro} Hierro`);
     if (reembolso.oro > 0) partes.push(`+${reembolso.oro} Oro`);
     if (reembolso.alimento > 0) partes.push(`+${reembolso.alimento} Alimento`);
@@ -696,9 +768,9 @@ export class SistemaEconomia {
   colocarYConstruirCuartel(aldeanos, punto) {
     if (!aldeanos || aldeanos.length === 0) return null;
 
-    if (this.hierro < COSTE_CUARTEL_HIERRO) {
+    if (!this.puedeConstruirCuartel()) {
       this.notificar?.(
-        `Hierro insuficiente: necesitas ${COSTE_CUARTEL_HIERRO} de Hierro para construir un Cuartel.`,
+        `Recursos insuficientes: necesitas ${COSTE_CUARTEL_MADERA} Madera y ${COSTE_CUARTEL_HIERRO} Hierro para un Cuartel.`,
         'error'
       );
       return null;
@@ -709,6 +781,7 @@ export class SistemaEconomia {
       return null;
     }
 
+    this.madera -= COSTE_CUARTEL_MADERA;
     this.hierro -= COSTE_CUARTEL_HIERRO;
     const cuartel = this.gestorEntidades.crearCuartel(punto.x, punto.z, 'jugador', true);
     this.ordenarConstruir(aldeanos, cuartel);
@@ -719,9 +792,9 @@ export class SistemaEconomia {
   colocarYConstruirTorre(aldeanos, punto) {
     if (!aldeanos || aldeanos.length === 0) return null;
 
-    if (this.hierro < COSTE_TORRE_HIERRO) {
+    if (!this.puedeConstruirTorre()) {
       this.notificar?.(
-        `Hierro insuficiente: necesitas ${COSTE_TORRE_HIERRO} de Hierro para construir una Torre de Vigilancia.`,
+        `Recursos insuficientes: necesitas ${COSTE_TORRE_MADERA} Madera y ${COSTE_TORRE_HIERRO} Hierro para una Torre de Vigilancia.`,
         'error'
       );
       return null;
@@ -732,6 +805,7 @@ export class SistemaEconomia {
       return null;
     }
 
+    this.madera -= COSTE_TORRE_MADERA;
     this.hierro -= COSTE_TORRE_HIERRO;
     const torre = this.gestorEntidades.crearTorreVigilancia(punto.x, punto.z, 'jugador', true);
     this.ordenarConstruir(aldeanos, torre);
@@ -1020,9 +1094,34 @@ export class SistemaEconomia {
   }
 
   ordenarRecolectar(aldeanos, nodoRecurso) {
-    if (!aldeanos || aldeanos.length === 0 || !nodoRecurso) return;
+    if (!aldeanos || aldeanos.length === 0 || !nodoRecurso || !nodoRecurso.vivo) return;
+    if (nodoRecurso.agotada || (typeof nodoRecurso.reserva === 'number' && nodoRecurso.reserva <= 0)) {
+      this.notificar?.(
+        nodoRecurso.esGranjaConstruida
+          ? 'Esta Granja está agotada. Selecciónala y haz clic en Resembrar (40 Madera).'
+          : 'Este recurso se ha agotado.',
+        'error'
+      );
+      return;
+    }
 
-    aldeanos.forEach((aldeano, idx) => {
+    let listaAsignar = aldeanos;
+    if (nodoRecurso.esGranjaConstruida) {
+      const yaTrabajando = this.gestorEntidades.aldeanos.filter(
+        (al) =>
+          al.vivo &&
+          al.recursoObjetivo === nodoRecurso &&
+          !aldeanos.includes(al)
+      ).length;
+      const cupo = Math.max(0, (nodoRecurso.maxAldeanos || 2) - yaTrabajando);
+      if (cupo === 0) {
+        this.notificar?.('Esta Granja ya tiene el máximo de 2 aldeanos trabajando.', 'error');
+        return;
+      }
+      listaAsignar = aldeanos.slice(0, cupo);
+    }
+
+    listaAsignar.forEach((aldeano, idx) => {
       aldeano.recursoObjetivo = nodoRecurso;
       aldeano.obraObjetivo = null;
       aldeano.objetivoReparacion = null;
@@ -1100,11 +1199,13 @@ export class SistemaEconomia {
         return 'Construyendo Cuartel';
       case 'yendo_a_recurso':
       case 'recolectando':
+        if (unidad.recursoObjetivo?.tipoRecurso === 'madera') return 'Talando Madera';
         if (unidad.recursoObjetivo?.tipoRecurso === 'oro') return 'Recolectando Oro';
         return unidad.recursoObjetivo?.tipoRecurso === 'hierro'
           ? 'Recolectando Hierro'
           : 'Recolectando Alimento';
       case 'regresando':
+        if (unidad.tipoCarga === 'madera') return 'Talando Madera';
         if (unidad.tipoCarga === 'oro') return 'Recolectando Oro';
         return unidad.tipoCarga === 'hierro'
           ? 'Recolectando Hierro'
@@ -1116,7 +1217,6 @@ export class SistemaEconomia {
   }
 
   actualizar(dt) {
-    this._regenerarNodosRecursos(dt);
     this._actualizarProduccionAldeanos(dt);
     this._actualizarProduccionCuarteles(dt);
     this._actualizarProduccionFabricas(dt);
@@ -1143,7 +1243,8 @@ export class SistemaEconomia {
         continue;
       }
 
-      const totalAlmacen = dp.almacen.alimento + dp.almacen.hierro + dp.almacen.oro;
+      const totalAlmacen =
+        (dp.almacen.madera || 0) + dp.almacen.alimento + dp.almacen.hierro + dp.almacen.oro;
       if (totalAlmacen > 0) {
         dp.temporizadorEnvio = (dp.temporizadorEnvio || 0) + dt;
       } else {
@@ -1157,9 +1258,11 @@ export class SistemaEconomia {
       ) {
         const centro = this.obtenerCentroUrbanoMasCercano(dp.posicion);
         if (centro) {
+          carreta.carga.madera = dp.almacen.madera || 0;
           carreta.carga.alimento = dp.almacen.alimento;
           carreta.carga.hierro = dp.almacen.hierro;
           carreta.carga.oro = dp.almacen.oro;
+          dp.almacen.madera = 0;
           dp.almacen.alimento = 0;
           dp.almacen.hierro = 0;
           dp.almacen.oro = 0;
@@ -1190,7 +1293,7 @@ export class SistemaEconomia {
         const dist = c.posicion.distanceTo(c.centroObjetivo.posicion);
         if (llego || dist <= (c.centroObjetivo.radio || 3.9) + 1.4) {
           // Descargar recursos al marcador global del jugador
-          for (const tipo of ['oro', 'hierro', 'alimento']) {
+          for (const tipo of ['madera', 'oro', 'hierro', 'alimento']) {
             const cant = c.carga[tipo] || 0;
             if (cant > 0) {
               this[tipo] += cant;
@@ -1494,7 +1597,9 @@ export class SistemaEconomia {
                 puntoEntrega.almacen[a.tipoCarga] =
                   (puntoEntrega.almacen[a.tipoCarga] || 0) + a.cantidadCarga;
               } else {
-                if (a.tipoCarga === 'alimento') {
+                if (a.tipoCarga === 'madera') {
+                  this.madera += a.cantidadCarga;
+                } else if (a.tipoCarga === 'alimento') {
                   this.alimento += a.cantidadCarga;
                 } else if (a.tipoCarga === 'hierro') {
                   this.hierro += a.cantidadCarga;
@@ -1601,27 +1706,57 @@ export class SistemaEconomia {
         }
         constructoresPorObra.get(obra).push(a);
       } else if (a.estado === 'recolectando') {
-        if (!a.recursoObjetivo) {
+        const rec = a.recursoObjetivo;
+        if (!rec || !rec.vivo || rec.agotada || (typeof rec.reserva === 'number' && rec.reserva <= 0)) {
+          a.recursoObjetivo = null;
           a.estado = 'inactivo';
           continue;
         }
 
-        this._mirarHacia(a, a.recursoObjetivo.posicion);
+        this._mirarHacia(a, rec.posicion);
+
+        if (rec.tipoRecurso === 'madera') {
+          a._timerTala = (a._timerTala || 0) + dt;
+          if (a._timerTala >= 0.65) {
+            a._timerTala = 0;
+            this.audio?.reproducirTala();
+          }
+        }
 
         a.progresoRecoleccion += dt * multiplicadorRecoleccion;
 
         if (a.progresoRecoleccion >= TIEMPO_RECOLECCION_BASE) {
           a.progresoRecoleccion = 0;
 
-          a.cantidadCarga = cargaViaje;
-          a.tipoCarga = a.recursoObjetivo.tipoRecurso;
-          if (typeof a.recursoObjetivo.reserva === 'number') {
-            a.recursoObjetivo.reserva = Math.max(10, a.recursoObjetivo.reserva - cargaViaje);
+          const extraido =
+            typeof rec.reserva === 'number' ? Math.min(cargaViaje, Math.ceil(rec.reserva)) : cargaViaje;
+          a.cantidadCarga = extraido;
+          a.tipoCarga = rec.tipoRecurso;
+          if (typeof rec.reserva === 'number') {
+            rec.reserva = Math.max(0, rec.reserva - extraido);
+            if (rec.reserva <= 0) {
+              const eraMina = rec.tipoRecurso === 'hierro' || rec.tipoRecurso === 'oro';
+              if (eraMina) {
+                this.combate?.crearExplosionParticulas(rec.posicion, true, rec.posicion.y + 0.8);
+                this.audio?.reproducirExplosion(false);
+                this.notificar?.(`⛏️ ${rec.nombre} se ha agotado por completo.`, 'info');
+              } else if (rec.esGranjaConstruida) {
+                this.notificar?.(`🌾 ${rec.nombre} agotada. Selecciónala para Resembrar (40 Madera).`, 'info');
+              }
+              this.gestorEntidades.agotarNodoRecurso(rec);
+              a.recursoObjetivo = null;
+            }
           }
 
           a.paqueteCarga.visible = true;
           a.paqueteCarga.material.color.setHex(
-            a.tipoCarga === 'oro' ? 0xf59e0b : a.tipoCarga === 'hierro' ? 0x93c5fd : 0xfde047
+            a.tipoCarga === 'madera'
+              ? 0x92400e
+              : a.tipoCarga === 'oro'
+              ? 0xf59e0b
+              : a.tipoCarga === 'hierro'
+              ? 0x93c5fd
+              : 0xfde047
           );
 
           const puntoEntrega = this.obtenerPuntoEntregaMasCercano(a.posicion);

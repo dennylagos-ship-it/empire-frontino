@@ -186,13 +186,16 @@ export class SistemaNavegacion {
       }
     }
 
-    // 4. Minas de Hierro y Vetas de Oro: bloquear núcleo central dejando anillo perimetral libre
+    // 4. Minas de Hierro, Vetas de Oro y Árboles Maderables (al talarse liberan la celda)
     for (const r of ge.recursos) {
       if (!r || !r.vivo) continue;
       if (r.tipoRecurso === 'hierro' || r.tipoRecurso === 'oro') {
         const radioNucleo = Math.max(1.4, (r.radio || 2.2) - 0.65);
         this._marcarCirculo(this.gridAliado, r.posicion.x, r.posicion.z, radioNucleo);
         this._marcarCirculo(this.gridEnemigo, r.posicion.x, r.posicion.z, radioNucleo);
+      } else if (r.tipoRecurso === 'madera') {
+        this._marcarCirculo(this.gridAliado, r.posicion.x, r.posicion.z, 1.25);
+        this._marcarCirculo(this.gridEnemigo, r.posicion.x, r.posicion.z, 1.25);
       }
     }
 

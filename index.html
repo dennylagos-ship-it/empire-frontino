@@ -148,11 +148,19 @@
 
         <div class="top-seg seg-resources">
           <div class="resources-group top-block">
+            <div class="resource-pill" title="Madera disponible">
+              <span class="res-icon wood-icon">🪵</span>
+              <div class="res-info">
+                <span class="res-label">Madera</span>
+                <span id="res-wood" class="res-value">200</span>
+              </div>
+            </div>
+
             <div class="resource-pill" title="Alimento disponible">
               <span class="res-icon food-icon">🌾</span>
               <div class="res-info">
                 <span class="res-label">Alimento</span>
-                <span id="res-food" class="res-value">250</span>
+                <span id="res-food" class="res-value">200</span>
               </div>
             </div>
 
@@ -160,7 +168,7 @@
               <span class="res-icon iron-icon">⛏</span>
               <div class="res-info">
                 <span class="res-label">Hierro</span>
-                <span id="res-iron" class="res-value">200</span>
+                <span id="res-iron" class="res-value">100</span>
               </div>
             </div>
 
@@ -490,43 +498,55 @@
                 id="btn-build-house"
                 class="rts-btn action-btn build-btn hidden"
                 type="button"
-                title="Construir Vivienda: 40 Alimento · 30 Hierro · +8 Población máxima"
+                title="Construir Vivienda: 50 Madera · +8 Población máxima"
               >
                 <span class="action-icon">🏠</span>
                 <span class="action-text">
                   <strong>Vivienda</strong>
-                  <small>40 Alimento · 30 Hierro · +8 Pob</small>
+                  <small>50 Madera · +8 Pob</small>
+                </span>
+              </button>
+              <button
+                id="btn-build-farm"
+                class="rts-btn action-btn build-btn hidden"
+                type="button"
+                title="Construir Granja: 60 Madera · 600 Alimento · máx. 2 aldeanos"
+              >
+                <span class="action-icon">🌾</span>
+                <span class="action-text">
+                  <strong>Granja</strong>
+                  <small>60 Madera · 600 Alim</small>
                 </span>
               </button>
               <button
                 id="btn-build-tc"
                 class="rts-btn action-btn build-btn hidden"
                 type="button"
-                title="Construir Centro Urbano (Colonia): 250 Hierro · 150 Oro · +10 Población y producción"
+                title="Construir Centro Urbano (Colonia): 200 Madera · 150 Hierro · 100 Oro · +10 Población"
               >
                 <span class="action-icon">🏛️</span>
                 <span class="action-text">
                   <strong>Centro Urbano</strong>
-                  <small>250 Hierro · 150 Oro · +10 Pob</small>
+                  <small>200 Mad · 150 Hie · 100 Oro</small>
                 </span>
               </button>
               <button
                 id="btn-build-depot"
                 class="rts-btn action-btn build-btn hidden"
                 type="button"
-                title="Construir Depósito de Recursos: 90 Hierro · 30 Oro · Acopio cercano + Carreta automática"
+                title="Construir Depósito de Recursos: 80 Madera · 20 Hierro · Carreta A* automática"
               >
                 <span class="action-icon">📦</span>
                 <span class="action-text">
                   <strong>Depósito</strong>
-                  <small>90 Hierro · 30 Oro · Carreta A*</small>
+                  <small>80 Mad · 20 Hie · Carreta</small>
                 </span>
               </button>
               <button id="btn-build-barracks" class="rts-btn action-btn build-btn hidden" type="button">
                 <span class="action-icon">🏰</span>
                 <span class="action-text">
                   <strong>Construir Cuartel</strong>
-                  <small>100 Hierro · 4s</small>
+                  <small>100 Madera · 40 Hierro · 4s</small>
                 </span>
               </button>
               <button id="btn-build-factory" class="rts-btn action-btn build-btn hidden" type="button">
@@ -598,8 +618,20 @@
             </div>
           </section>
 
-          <!-- Acciones adicionales de estructura (Convertir en Puerta / Demoler +50%) -->
+          <!-- Acciones adicionales de estructura (Resembrar / Convertir en Puerta / Demoler +50%) -->
           <div id="structure-extra-actions" class="panel-actions structure-extra-actions hidden">
+            <button
+              id="btn-reseed-farm"
+              class="rts-btn action-btn hidden"
+              type="button"
+              title="Resembrar Granja agotada (40 Madera · +600 Alimento)"
+            >
+              <span class="action-icon">🌾</span>
+              <span class="action-text">
+                <strong>Resembrar Granja</strong>
+                <small>40 Madera</small>
+              </span>
+            </button>
             <button
               id="btn-convert-gate"
               class="rts-btn action-btn hidden"
