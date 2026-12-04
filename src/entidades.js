@@ -2162,7 +2162,48 @@ export class GestorEntidades {
     carga1.position.y = 0.95;
     carga1.name = 'cargaVisual';
     carga1.visible = false;
-    modeloEpoca1.add(caja1, carga1);
+
+    // Caballo de tiro low-poly enganchado al frente de la carreta (+Z) en Época I
+    const caballo = new THREE.Group();
+    caballo.position.set(0, 0, 1.38);
+    const matPeloCab = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.88, flatShading: true });
+    const matCrin = new THREE.MeshStandardMaterial({ color: 0x2b180c, roughness: 0.92, flatShading: true });
+    const matArnes = new THREE.MeshStandardMaterial({ color: this.colorJugadorHex, roughness: 0.6, flatShading: true });
+    const lomo = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.5, 1.08), matPeloCab);
+    lomo.position.y = 0.84;
+    const cuello = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.5, 0.34), matPeloCab);
+    cuello.position.set(0, 1.16, 0.44);
+    cuello.rotation.x = 0.35;
+    const cabezaCab = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.48), matPeloCab);
+    cabezaCab.position.set(0, 1.32, 0.72);
+    cabezaCab.rotation.x = 0.25;
+    const crin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.16), matCrin);
+    crin.position.set(0, 1.24, 0.34);
+    crin.rotation.x = 0.35;
+    const cola = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.46, 0.12), matCrin);
+    cola.position.set(0, 0.76, -0.58);
+    cola.rotation.x = -0.35;
+    const arnes = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.22), matArnes);
+    arnes.position.set(0, 0.86, 0.18);
+    caballo.add(lomo, cuello, cabezaCab, crin, cola, arnes);
+    for (const [px, pz] of [
+      [-0.18, 0.36],
+      [0.18, 0.36],
+      [-0.18, -0.36],
+      [0.18, -0.36],
+    ]) {
+      const pata = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.62, 0.14), matPeloCab);
+      pata.position.set(px, 0.31, pz);
+      caballo.add(pata);
+    }
+    // Dos varas de tiro conectando el arnés con la carreta
+    for (const vx of [-0.34, 0.34]) {
+      const vara = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 1.15), matMad);
+      vara.position.set(vx, 0.72, -0.45);
+      caballo.add(vara);
+    }
+
+    modeloEpoca1.add(caja1, carga1, caballo);
 
     const modeloEpoca2 = new THREE.Group();
     const matCam = new THREE.MeshStandardMaterial({ color: this.colorJugadorHex, roughness: 0.45, metalness: 0.45, flatShading: true });
@@ -2228,7 +2269,7 @@ export class GestorEntidades {
       .then((m1) => {
         if (!carreta.vivo) return;
         caja1.visible = false;
-        m1.rotation.y = Math.PI / 2;
+        m1.rotation.y = 0;
         modeloEpoca1.add(m1);
         etiquetarEntidad(modeloEpoca1, carreta, true);
       })
