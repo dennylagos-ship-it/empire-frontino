@@ -4525,53 +4525,101 @@ export class GestorEntidades {
       grupo.userData.brazoDer = brazo;
       grupo.userData.ruedas = ruedas;
     } else if (subtipo === 'tanque') {
-      // Tanque de Combate (Época II): orugas, chasis blindado y torreta giratoria con cañón
-      radioUnidad = 1.2;
-      alturaBarraHp = 2.75;
-      radioAnilloInt = 1.25;
-      radioAnilloExt = 1.55;
+      // Tanque de Combate Low-Poly detallado (chasis inclinado, orugas con ruedas, faldones, torreta biselada y cañón con freno de boca)
+      radioUnidad = 1.3;
+      alturaBarraHp = 2.85;
+      radioAnilloInt = 1.35;
+      radioAnilloExt = 1.65;
 
-      const matOruga = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, metalness: 0.3 });
-      const matChasis = new THREE.MeshStandardMaterial({
-        color: esEnemigo ? 0x991b1b : this.colorJugadorHex,
-        roughness: 0.44,
-        metalness: 0.56,
+      const matOruga = new THREE.MeshStandardMaterial({ color: 0x1e242b, roughness: 0.9, flatShading: true });
+      const matRueda = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.45, flatShading: true });
+      const matBlindaje = new THREE.MeshStandardMaterial({
+        color: esEnemigo ? 0x7f1d1d : 0x4b5d3b,
+        roughness: 0.68,
+        metalness: 0.22,
+        flatShading: true,
       });
-      const matTorreta = new THREE.MeshStandardMaterial({
-        color: esEnemigo ? 0xdc2626 : 0x475569,
-        roughness: 0.36,
-        metalness: 0.72,
+      const matFaccion = new THREE.MeshStandardMaterial({
+        color: esEnemigo ? 0xdc2626 : this.colorJugadorHex,
+        roughness: 0.48,
+        metalness: 0.35,
+        flatShading: true,
       });
-      const matAcero = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.28, metalness: 0.82 });
+      const matAcero = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.4, metalness: 0.7, flatShading: true });
 
-      for (const ox of [-0.92, 0.92]) {
-        const oruga = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 2.55), matOruga);
-        oruga.position.set(ox, 0.29, 0);
+      for (const ox of [-0.94, 0.94]) {
+        const oruga = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 2.85), matOruga);
+        oruga.position.set(ox, 0.26, 0);
         modelo.add(oruga);
+        const faldon = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.36, 2.75), matBlindaje);
+        faldon.position.set(ox + Math.sign(ox) * 0.22, 0.5, 0);
+        modelo.add(faldon);
+        for (const wz of [-1.05, -0.52, 0, 0.52, 1.05]) {
+          const rueda = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.48, 8), matRueda);
+          rueda.rotation.z = Math.PI / 2;
+          rueda.position.set(ox, 0.22, wz);
+          modelo.add(rueda);
+        }
       }
 
-      const chasis = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.66, 2.3), matChasis);
-      chasis.position.y = 0.68;
+      const chasis = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.56, 2.45), matBlindaje);
+      chasis.position.set(0, 0.66, -0.05);
       modelo.add(chasis);
 
-      const franja = new THREE.Mesh(
-        new THREE.BoxGeometry(1.7, 0.14, 0.55),
-        new THREE.MeshStandardMaterial({ color: esEnemigo ? 0xf87171 : 0x38bdf8 })
-      );
-      franja.position.set(0, 0.88, -0.75);
-      modelo.add(franja);
+      const glacis = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.4, 0.68), matBlindaje);
+      glacis.position.set(0, 0.58, 1.32);
+      glacis.rotation.x = 0.48;
+      modelo.add(glacis);
+
+      const rejillaMotor = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.12, 0.65), matOruga);
+      rejillaMotor.position.set(0, 0.96, -0.82);
+      modelo.add(rejillaMotor);
+
+      for (const bx of [-0.46, 0.46]) {
+        const tambor = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.52, 8), matFaccion);
+        tambor.rotation.z = Math.PI / 2;
+        tambor.position.set(bx, 0.72, -1.36);
+        modelo.add(tambor);
+      }
 
       const torreta = new THREE.Group();
-      torreta.position.set(0, 1.28, -0.05);
+      torreta.position.set(0, 1.08, 0.08);
       torreta.name = 'torretaGiratoria';
 
-      const cupula = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.58, 1.38), matTorreta);
-      torreta.add(cupula);
+      const cuerpoTorreta = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.94, 0.48, 6), matBlindaje);
+      cuerpoTorreta.position.y = 0.22;
+      cuerpoTorreta.rotation.y = Math.PI / 6;
+      torreta.add(cuerpoTorreta);
 
-      const canon = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 2.1, 10), matAcero);
-      canon.rotation.x = Math.PI / 2;
-      canon.position.set(0, 0.04, 1.45);
-      torreta.add(canon);
+      const franjaTorreta = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.16, 0.48), matFaccion);
+      franjaTorreta.position.set(0, 0.24, -0.62);
+      torreta.add(franjaTorreta);
+
+      const cupulaCmd = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.18, 8), matAcero);
+      cupulaCmd.position.set(-0.26, 0.52, -0.14);
+      torreta.add(cupulaCmd);
+
+      const antena = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.95, 5), matOruga);
+      antena.position.set(0.45, 0.85, -0.45);
+      torreta.add(antena);
+
+      const mantelete = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.3, 0.36), matAcero);
+      mantelete.position.set(0, 0.22, 0.82);
+      torreta.add(mantelete);
+
+      const canonBase = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 2.25, 8), matAcero);
+      canonBase.rotation.x = Math.PI / 2;
+      canonBase.position.set(0, 0.24, 1.92);
+      torreta.add(canonBase);
+
+      const extractor = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.38, 8), matBlindaje);
+      extractor.rotation.x = Math.PI / 2;
+      extractor.position.set(0, 0.24, 1.72);
+      torreta.add(extractor);
+
+      const frenoBoca = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.26), matOruga);
+      frenoBoca.position.set(0, 0.24, 3.05);
+      torreta.add(frenoBoca);
 
       modelo.add(torreta);
       grupo.userData.torreta = torreta;
@@ -4999,6 +5047,8 @@ export class GestorEntidades {
             if (ch.name !== 'turbinaAerea') ch.visible = false;
           }
           cazaMesh.position.y = -0.35;
+          // Orientar la nariz del Caza hacia adelante (+Z)
+          cazaMesh.rotation.y = Math.PI;
           modelo.add(cazaMesh);
           etiquetarEntidad(cazaMesh, unidad, true);
         })
@@ -5016,6 +5066,7 @@ export class GestorEntidades {
           if (!unidad.vivo) return;
           for (const ch of modelo.children) ch.visible = false;
           naveMesh.position.y = -0.45;
+          naveMesh.rotation.y = Math.PI;
           modelo.add(naveMesh);
           etiquetarEntidad(naveMesh, unidad, true);
         })
@@ -5023,26 +5074,29 @@ export class GestorEntidades {
     } else if (!esUnidadAerea && subtipo !== 'tanque' && subtipo !== 'mecha') {
       // Reemplazar infantería y exploradores por personajes 3D riggeados a escala real frente a puertas
       const mapaPersonajes = {
-        explorador: { ruta: 'characters/Ninja_Male.gltf', altura: 1.26, fuerza: 0.24, emisivo: null },
-        lancero: { ruta: 'characters/Knight_Male.gltf', altura: 1.38, fuerza: 0.34, emisivo: null },
+        explorador: { ruta: 'characters/Ninja_Male.gltf', altura: 1.26, fuerza: 0.24, emisivo: null, arma: 'daga' },
+        lancero: { ruta: 'characters/Knight_Male.gltf', altura: 1.38, fuerza: 0.34, emisivo: null, arma: 'lanza' },
         infanteria: {
           ruta: 'characters/BlueSoldier_Male.gltf',
           altura: 1.36,
           fuerza: 0.28,
           emisivo: null,
+          arma: 'rifle',
         },
         cibernetico: {
           ruta: 'characters/Soldier_Male.gltf',
           altura: 1.44,
           fuerza: 0.25,
           emisivo: 0x06b6d4,
+          arma: 'plasma',
         },
-        enemigo: { ruta: 'characters/Viking_Male.gltf', altura: 1.38, fuerza: 0.45, emisivo: null },
+        enemigo: { ruta: 'characters/Viking_Male.gltf', altura: 1.38, fuerza: 0.45, emisivo: null, arma: 'hacha' },
       };
       const cfgChar = mapaPersonajes[subtipo] || mapaPersonajes.lancero;
       clonarPersonajeAnimado(cfgChar.ruta, {
         alturaObjetivo: cfgChar.altura,
         tinteHex: esEnemigo ? 0xdc2626 : this.colorJugadorHex,
+        armaMano: cfgChar.arma,
         fuerzaTinte: cfgChar.fuerza,
         emisivoHex: cfgChar.emisivo,
         emisivoIntensidad: cfgChar.emisivo ? 0.36 : 0,

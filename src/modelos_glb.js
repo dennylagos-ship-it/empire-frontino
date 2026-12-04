@@ -367,6 +367,7 @@ export async function clonarPersonajeAnimado(rutaRelativa, opciones = {}) {
     esAnimal = false,
     estiloTunica = false,
     herramientaMano = false,
+    armaMano = null,
   } = opciones;
 
   const entrada = await cargarModeloGLB(rutaRelativa);
@@ -479,34 +480,74 @@ export async function clonarPersonajeAnimado(rutaRelativa, opciones = {}) {
     }
   });
 
-  // Herramienta (azada/pico) en la mano derecha de los aldeanos medievales
-  if (herramientaMano) {
+  // Arma o herramienta low-poly 3D acoplada a la mano derecha del personaje
+  const tipoArma = armaMano || (herramientaMano ? 'herramienta' : null);
+  if (tipoArma) {
     let mano = null;
     clon.traverse((o) => {
       if (!mano && o.isBone && /(fist|hand)[._-]?r(ight)?$/i.test(o.name)) mano = o;
     });
     if (mano) {
       const k = 1 / Math.max(0.0001, factor);
-      const herramienta = new THREE.Group();
-      const matMango = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.9, flatShading: true });
-      const matHierro = new THREE.MeshStandardMaterial({
-        color: 0x9ca3af,
-        roughness: 0.55,
-        metalness: 0.4,
+      const arma = new THREE.Group();
+      const matMadera = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.9, flatShading: true });
+      const matAcero = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.35, metalness: 0.7, flatShading: true });
+      const matOscuro = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.5, flatShading: true });
+      const matCian = new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 1.4,
         flatShading: true,
       });
-      const mango = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * k, 0.034 * k, 0.78 * k, 6), matMango);
-      mango.position.y = 0.2 * k;
-      const cabeza = new THREE.Mesh(new THREE.BoxGeometry(0.24 * k, 0.05 * k, 0.09 * k), matHierro);
-      cabeza.position.y = 0.58 * k;
-      herramienta.add(mango, cabeza);
-      herramienta.traverse((h) => {
+
+      if (tipoArma === 'herramienta') {
+        const mango = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * k, 0.034 * k, 0.78 * k, 6), matMadera);
+        mango.position.y = 0.2 * k;
+        const cabeza = new THREE.Mesh(new THREE.BoxGeometry(0.24 * k, 0.05 * k, 0.09 * k), matAcero);
+        cabeza.position.y = 0.58 * k;
+        arma.add(mango, cabeza);
+      } else if (tipoArma === 'lanza') {
+        const asta = new THREE.Mesh(new THREE.CylinderGeometry(0.028 * k, 0.032 * k, 1.55 * k, 6), matMadera);
+        asta.position.y = 0.45 * k;
+        const punta = new THREE.Mesh(new THREE.ConeGeometry(0.08 * k, 0.34 * k, 4), matAcero);
+        punta.position.y = 1.36 * k;
+        arma.add(asta, punta);
+      } else if (tipoArma === 'hacha') {
+        const mango = new THREE.Mesh(new THREE.CylinderGeometry(0.032 * k, 0.036 * k, 0.92 * k, 6), matMadera);
+        mango.position.y = 0.28 * k;
+        const hoja = new THREE.Mesh(new THREE.BoxGeometry(0.32 * k, 0.24 * k, 0.05 * k), matAcero);
+        hoja.position.set(0.12 * k, 0.68 * k, 0);
+        arma.add(mango, hoja);
+      } else if (tipoArma === 'daga') {
+        const emp = new THREE.Mesh(new THREE.CylinderGeometry(0.026 * k, 0.026 * k, 0.22 * k, 6), matOscuro);
+        const hoja = new THREE.Mesh(new THREE.ConeGeometry(0.045 * k, 0.48 * k, 4), matAcero);
+        hoja.position.y = 0.34 * k;
+        arma.add(emp, hoja);
+      } else if (tipoArma === 'rifle') {
+        const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(0.09 * k, 0.14 * k, 0.78 * k), matOscuro);
+        cuerpo.position.set(0, 0.06 * k, 0.22 * k);
+        const canon = new THREE.Mesh(new THREE.CylinderGeometry(0.024 * k, 0.024 * k, 0.46 * k, 6), matAcero);
+        canon.rotation.x = Math.PI / 2;
+        canon.position.set(0, 0.09 * k, 0.72 * k);
+        const cargador = new THREE.Mesh(new THREE.BoxGeometry(0.06 * k, 0.18 * k, 0.08 * k), matOscuro);
+        cargador.position.set(0, -0.06 * k, 0.34 * k);
+        cargador.rotation.x = 0.2;
+        arma.add(cuerpo, canon, cargador);
+      } else if (tipoArma === 'plasma') {
+        const chasis = new THREE.Mesh(new THREE.BoxGeometry(0.11 * k, 0.16 * k, 0.86 * k), matAcero);
+        chasis.position.set(0, 0.06 * k, 0.26 * k);
+        const nucleo = new THREE.Mesh(new THREE.BoxGeometry(0.125 * k, 0.06 * k, 0.54 * k), matCian);
+        nucleo.position.set(0, 0.1 * k, 0.42 * k);
+        arma.add(chasis, nucleo);
+      }
+
+      arma.traverse((h) => {
         if (h.isMesh) {
           h.castShadow = true;
           h.userData.ignorarContorno = true;
         }
       });
-      mano.add(herramienta);
+      mano.add(arma);
     }
   }
 
