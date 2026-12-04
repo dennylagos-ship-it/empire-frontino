@@ -164,6 +164,9 @@ const unitsTechBadge = document.getElementById('units-tech-badge');
 const unitsPrimaryStatus = document.getElementById('units-primary-status');
 const unitsListEl = document.getElementById('units-list');
 const unitsBuildActions = document.getElementById('units-build-actions');
+const btnBuildHouse = document.getElementById('btn-build-house');
+const btnBuildTC = document.getElementById('btn-build-tc');
+const btnBuildDepot = document.getElementById('btn-build-depot');
 const btnBuildBarracks = document.getElementById('btn-build-barracks');
 const btnBuildFactory = document.getElementById('btn-build-factory');
 const btnBuildUniversity = document.getElementById('btn-build-university');
@@ -787,6 +790,9 @@ function iniciarNuevaPartida() {
       }
     },
     alCambiarModoConstruccion: (modo) => {
+      btnBuildHouse.classList.toggle('active-mode', modo === 'vivienda');
+      btnBuildTC.classList.toggle('active-mode', modo === 'centro_urbano');
+      btnBuildDepot.classList.toggle('active-mode', modo === 'deposito');
       btnBuildBarracks.classList.toggle('active-mode', modo === 'cuartel');
       btnBuildFactory.classList.toggle('active-mode', modo === 'fabrica');
       btnBuildUniversity.classList.toggle('active-mode', modo === 'universidad');
@@ -1076,15 +1082,44 @@ renderer.domElement.addEventListener(
 );
 
 btnTrainVillager.addEventListener('click', () => {
-  if (estadoJuego !== 'jugando' || !economia) return;
-  economia.solicitarAldeano();
+  if (estadoJuego !== 'jugando' || !economia || !controles) return;
+  const tcSel = controles.seleccion.tipo === 'centro_urbano' ? controles.seleccion.entidades[0] : null;
+  economia.solicitarAldeano(tcSel);
   actualizarHUD(true);
 });
 
 btnTrainScout.addEventListener('click', () => {
-  if (estadoJuego !== 'jugando' || !economia) return;
-  economia.solicitarExplorador();
+  if (estadoJuego !== 'jugando' || !economia || !controles) return;
+  const tcSel = controles.seleccion.tipo === 'centro_urbano' ? controles.seleccion.entidades[0] : null;
+  economia.solicitarExplorador(tcSel);
   actualizarHUD(true);
+});
+
+btnBuildHouse.addEventListener('click', () => {
+  if (estadoJuego !== 'jugando' || !controles) return;
+  if (controles.modoConstruccion === 'vivienda') {
+    controles.cancelarModoConstruccion(true);
+  } else {
+    controles.activarModoConstruccionVivienda();
+  }
+});
+
+btnBuildTC.addEventListener('click', () => {
+  if (estadoJuego !== 'jugando' || !controles) return;
+  if (controles.modoConstruccion === 'centro_urbano') {
+    controles.cancelarModoConstruccion(true);
+  } else {
+    controles.activarModoConstruccionCentroUrbano();
+  }
+});
+
+btnBuildDepot.addEventListener('click', () => {
+  if (estadoJuego !== 'jugando' || !controles) return;
+  if (controles.modoConstruccion === 'deposito') {
+    controles.cancelarModoConstruccion(true);
+  } else {
+    controles.activarModoConstruccionDeposito();
+  }
 });
 
 btnBuildBarracks.addEventListener('click', () => {
@@ -1358,16 +1393,35 @@ function dibujarMinimapa() {
 
   minimapCtx.drawImage(niebla.canvas, 0, 0, w, h);
 
-  if (gestorEntidades.centroUrbano?.vivo) {
-    const { mx, my } = mundoAMinimapa(
-      gestorEntidades.centroUrbano.posicion.x,
-      gestorEntidades.centroUrbano.posicion.z
-    );
+  for (const tc of gestorEntidades.centrosUrbanosJugador) {
+    if (!tc.vivo) continue;
+    const { mx, my } = mundoAMinimapa(tc.posicion.x, tc.posicion.z);
     minimapCtx.fillStyle = '#22c55e';
     minimapCtx.fillRect(mx - 4, my - 4, 8, 8);
     minimapCtx.strokeStyle = '#dcfce7';
     minimapCtx.lineWidth = 1;
     minimapCtx.strokeRect(mx - 4, my - 4, 8, 8);
+  }
+
+  for (const v of gestorEntidades.viviendas) {
+    if (!v.vivo) continue;
+    const { mx, my } = mundoAMinimapa(v.posicion.x, v.posicion.z);
+    minimapCtx.fillStyle = '#86efac';
+    minimapCtx.fillRect(mx - 2.2, my - 2.2, 4.4, 4.4);
+  }
+
+  for (const dp of gestorEntidades.depositos) {
+    if (!dp.vivo) continue;
+    const { mx, my } = mundoAMinimapa(dp.posicion.x, dp.posicion.z);
+    minimapCtx.fillStyle = '#f59e0b';
+    minimapCtx.fillRect(mx - 3, my - 3, 6, 6);
+  }
+
+  for (const cr of gestorEntidades.carretas) {
+    if (!cr.vivo) continue;
+    const { mx, my } = mundoAMinimapa(cr.posicion.x, cr.posicion.z);
+    minimapCtx.fillStyle = '#fde047';
+    minimapCtx.fillRect(mx - 1.6, my - 1.6, 3.2, 3.2);
   }
 
   for (const c of gestorEntidades.cuarteles) {
@@ -1643,15 +1697,21 @@ function actualizarPanelContextual(forzar = false) {
     tcPortrait.textContent = epoca.numero >= 3 ? '🛸' : epoca.numero === 2 ? '🏙' : '🏛';
     tcHpBadge.textContent = `${Math.ceil(tc.hp)} / ${tc.maxHp} HP`;
 
-    btnTrainVillager.disabled = !economia.puedeEntrenarAldeano();
-    btnTrainScout.disabled = !economia.puedeEntrenarExplorador();
+    btnTrainVillager.disabled = !economia.puedeEntrenarAldeano(tc);
+    btnTrainScout.disabled = !economia.puedeEntrenarExplorador(tc);
 
-    if (economia.colaProduccion.length > 0) {
-      const actual = economia.colaProduccion[0];
+    if (tc.enConstruccion) {
+      const pct = Math.round((tc.progresoConstruccion / tc.tiempoConstruccion) * 100);
+      tcQueueBox.classList.remove('hidden');
+      tcQueueLabel.textContent = 'Fundando Centro Urbano...';
+      tcQueueCount.textContent = `${pct}%`;
+      tcProgressFill.style.width = `${pct}%`;
+    } else if (tc.colaProduccion && tc.colaProduccion.length > 0) {
+      const actual = tc.colaProduccion[0];
       tcQueueBox.classList.remove('hidden');
       tcQueueLabel.textContent = `Entrenando ${actual.nombreBase || 'Aldeano'}...`;
-      tcQueueCount.textContent = `En cola: ${economia.colaProduccion.length}`;
-      tcProgressFill.style.width = `${Math.round(economia.obtenerProgresoEntrenamiento() * 100)}%`;
+      tcQueueCount.textContent = `En cola: ${tc.colaProduccion.length}`;
+      tcProgressFill.style.width = `${Math.round(economia.obtenerProgresoEntrenamiento(tc) * 100)}%`;
     } else {
       tcQueueBox.classList.add('hidden');
     }
@@ -1895,6 +1955,12 @@ function actualizarPanelContextual(forzar = false) {
     unitsTechBadge.classList.toggle('maxed', conteoTech === 3);
 
     unitsBuildActions.classList.toggle('hidden', !tieneAldeanos);
+    btnBuildHouse.classList.toggle('hidden', !tieneAldeanos);
+    btnBuildHouse.disabled = !economia.puedeConstruirVivienda();
+    btnBuildTC.classList.toggle('hidden', !tieneAldeanos);
+    btnBuildTC.disabled = !economia.puedeConstruirCentroUrbano();
+    btnBuildDepot.classList.toggle('hidden', !tieneAldeanos);
+    btnBuildDepot.disabled = !economia.puedeConstruirDeposito();
     btnBuildBarracks.classList.toggle('hidden', !tieneAldeanos);
     btnBuildBarracks.disabled = !economia.puedeConstruirCuartel();
     btnBuildFactory.classList.toggle('hidden', !tieneAldeanos);
@@ -2027,18 +2093,49 @@ function actualizarPanelContextual(forzar = false) {
   } else if (tipo === 'fortificacion' && entidades[0]) {
     const fort = entidades[0];
     const esPorton = fort.tipo === 'porton';
+    const esVivienda = fort.tipo === 'vivienda';
+    const esDeposito = fort.tipo === 'deposito';
+    const esCarreta = fort.tipo === 'carreta';
     infoPortrait.classList.remove('enemy-portrait');
     infoPanelBadge.classList.remove('enemy');
-    infoPortrait.textContent = esPorton ? '🚪' : '🧱';
+    infoPortrait.textContent = esVivienda
+      ? '🏠'
+      : esDeposito
+      ? '📦'
+      : esCarreta
+      ? '🚛'
+      : esPorton
+      ? '🚪'
+      : '🧱';
     infoPanelTitle.textContent = fort.nombre;
     if (fort.enConstruccion) {
       const pct = Math.round((fort.progresoConstruccion / fort.tiempoConstruccion) * 100);
       infoPanelBadge.textContent = `En construcción (${pct}%) · ${Math.ceil(fort.hp)} / ${fort.maxHp} HP`;
+    } else if (esDeposito) {
+      const alm = fort.almacen || { alimento: 0, hierro: 0, oro: 0 };
+      const tot = alm.alimento + alm.hierro + alm.oro;
+      infoPanelBadge.textContent = `Almacén: ${tot}/30 · ${Math.ceil(fort.hp)} / ${fort.maxHp} HP`;
+    } else if (esCarreta) {
+      const est =
+        fort.estado === 'entregando'
+          ? 'Entregando al Centro Urbano'
+          : fort.estado === 'regresando'
+          ? 'Regresando al Depósito'
+          : 'Esperando carga';
+      infoPanelBadge.textContent = `${est} · ${Math.ceil(fort.hp)} / ${fort.maxHp} HP`;
+    } else if (esVivienda) {
+      infoPanelBadge.textContent = `+8 Población · ${Math.ceil(fort.hp)} / ${fort.maxHp} HP`;
     } else {
       const estadoPuerta = esPorton ? (fort.abierto ? ' · Abierto (Aliados)' : ' · Cerrado') : '';
       infoPanelBadge.textContent = `${Math.ceil(fort.hp)} / ${fort.maxHp} HP${estadoPuerta}`;
     }
-    infoPanelDesc.textContent = esPorton
+    infoPanelDesc.textContent = esVivienda
+      ? 'Vivienda aliada: aumenta tu límite máximo de población en +8 unidades (tope 100).'
+      : esDeposito
+      ? 'Depósito de Recursos: los aldeanos entregan aquí y su Carreta automática lleva la carga al Centro Urbano más cercano vía A*.'
+      : esCarreta
+      ? 'Carreta de Suministro automática: transporta recursos desde su Depósito hasta tu Centro Urbano más cercano.'
+      : esPorton
       ? 'Portón fortificado: se abre automáticamente para tus aldeanos y tropas, pero bloquea el avance de enemigos terrestres.'
       : 'Muralla defensiva: bloquea el paso de tropas terrestres y obliga al enemigo a derribarla bajo fuego de tus torres.';
   } else if (tipo === 'enemigo' && entidades[0]) {

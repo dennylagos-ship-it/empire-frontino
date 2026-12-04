@@ -49,6 +49,9 @@ export class SistemaControles {
     this.fantasmaHangar = this.gestorEntidades.crearFantasmaHangar();
     this.fantasmaUniversidad = this.gestorEntidades.crearFantasmaUniversidad();
     this.fantasmaTorre = this.gestorEntidades.crearFantasmaTorre();
+    this.fantasmaVivienda = this.gestorEntidades.crearFantasmaVivienda();
+    this.fantasmaCentroUrbano = this.gestorEntidades.crearFantasmaCentroUrbano();
+    this.fantasmaDeposito = this.gestorEntidades.crearFantasmaDeposito();
     this.fantasmaMuralla = this.gestorEntidades.crearFantasmaMuralla();
     this.fantasmaPorton = this.gestorEntidades.crearFantasmaPorton();
     this.modoConstruccion = null; // null | 'cuartel' | 'fabrica' | 'hangar' | 'universidad' | 'torre' | 'muralla' | 'porton'
@@ -115,6 +118,9 @@ export class SistemaControles {
     this.fantasmaHangar.grupo.visible = false;
     this.fantasmaUniversidad.grupo.visible = false;
     this.fantasmaTorre.grupo.visible = false;
+    this.fantasmaVivienda.grupo.visible = false;
+    this.fantasmaCentroUrbano.grupo.visible = false;
+    this.fantasmaDeposito.grupo.visible = false;
     this.fantasmaMuralla.grupo.visible = false;
     this.fantasmaPorton.grupo.visible = false;
     this._limpiarPreviewMuralla();
@@ -387,6 +393,48 @@ export class SistemaControles {
     this._ocultarFantasmas();
     this.modoConstruccion = 'torre';
     this.fantasmaTorre.grupo.visible = true;
+    this.alCambiarModoConstruccion?.(this.modoConstruccion);
+    return true;
+  }
+
+  activarModoConstruccionVivienda() {
+    const aldeanos = this.obtenerAldeanosSeleccionados();
+    if (aldeanos.length === 0) return false;
+    if (!this.economia.puedeConstruirVivienda()) {
+      this.notificar?.('Recursos insuficientes: necesitas 40 Alimento y 30 Hierro para una Vivienda.', 'error');
+      return false;
+    }
+    this._ocultarFantasmas();
+    this.modoConstruccion = 'vivienda';
+    this.fantasmaVivienda.grupo.visible = true;
+    this.alCambiarModoConstruccion?.(this.modoConstruccion);
+    return true;
+  }
+
+  activarModoConstruccionCentroUrbano() {
+    const aldeanos = this.obtenerAldeanosSeleccionados();
+    if (aldeanos.length === 0) return false;
+    if (!this.economia.puedeConstruirCentroUrbano()) {
+      this.notificar?.('Recursos insuficientes: necesitas 250 Hierro y 150 Oro para un Centro Urbano.', 'error');
+      return false;
+    }
+    this._ocultarFantasmas();
+    this.modoConstruccion = 'centro_urbano';
+    this.fantasmaCentroUrbano.grupo.visible = true;
+    this.alCambiarModoConstruccion?.(this.modoConstruccion);
+    return true;
+  }
+
+  activarModoConstruccionDeposito() {
+    const aldeanos = this.obtenerAldeanosSeleccionados();
+    if (aldeanos.length === 0) return false;
+    if (!this.economia.puedeConstruirDeposito()) {
+      this.notificar?.('Recursos insuficientes: necesitas 90 Hierro y 30 Oro para un Depósito de Recursos.', 'error');
+      return false;
+    }
+    this._ocultarFantasmas();
+    this.modoConstruccion = 'deposito';
+    this.fantasmaDeposito.grupo.visible = true;
     this.alCambiarModoConstruccion?.(this.modoConstruccion);
     return true;
   }
@@ -681,7 +729,13 @@ export class SistemaControles {
 
         const aldeanos = this.obtenerAldeanosSeleccionados();
         const edificio =
-          this.modoConstruccion === 'muralla'
+          this.modoConstruccion === 'vivienda'
+            ? this.economia.colocarYConstruirVivienda(aldeanos, punto)
+            : this.modoConstruccion === 'centro_urbano'
+            ? this.economia.colocarYConstruirCentroUrbano(aldeanos, punto)
+            : this.modoConstruccion === 'deposito'
+            ? this.economia.colocarYConstruirDeposito(aldeanos, punto)
+            : this.modoConstruccion === 'muralla'
             ? this.economia.colocarYConstruirMuralla(aldeanos, punto, this.anguloConstruccion)
             : this.modoConstruccion === 'porton'
             ? this.economia.colocarYConstruirPorton(aldeanos, punto, this.anguloConstruccion)
@@ -759,7 +813,13 @@ export class SistemaControles {
 
         this.posicionFantasma.set(punto.x, obtenerElevacionSuelo(punto.x, punto.z), punto.z);
         const fantasma =
-          this.modoConstruccion === 'muralla'
+          this.modoConstruccion === 'vivienda'
+            ? this.fantasmaVivienda
+            : this.modoConstruccion === 'centro_urbano'
+            ? this.fantasmaCentroUrbano
+            : this.modoConstruccion === 'deposito'
+            ? this.fantasmaDeposito
+            : this.modoConstruccion === 'muralla'
             ? this.fantasmaMuralla
             : this.modoConstruccion === 'porton'
             ? this.fantasmaPorton
@@ -775,7 +835,13 @@ export class SistemaControles {
         const esFortificacion =
           this.modoConstruccion === 'muralla' || this.modoConstruccion === 'porton';
         const radio =
-          this.modoConstruccion === 'muralla'
+          this.modoConstruccion === 'vivienda'
+            ? 2.1
+            : this.modoConstruccion === 'centro_urbano'
+            ? 3.9
+            : this.modoConstruccion === 'deposito'
+            ? 2.6
+            : this.modoConstruccion === 'muralla'
             ? 2.25
             : this.modoConstruccion === 'porton'
             ? 2.55
@@ -887,12 +953,15 @@ export class SistemaControles {
         .filter((u) => u.vivo && u.mesh.visible)
         .map((u) => u.mesh),
       ...this.gestorEntidades.torres.filter((t) => t.vivo && t.mesh.visible).map((t) => t.mesh),
+      ...this.gestorEntidades.viviendas.filter((v) => v.vivo && v.mesh.visible).map((v) => v.mesh),
+      ...this.gestorEntidades.depositos.filter((dp) => dp.vivo && dp.mesh.visible).map((dp) => dp.mesh),
+      ...this.gestorEntidades.carretas.filter((cr) => cr.vivo && cr.mesh.visible).map((cr) => cr.mesh),
       ...this.gestorEntidades.murallas.filter((mr) => mr.vivo && mr.mesh.visible).map((mr) => mr.mesh),
       ...this.gestorEntidades.portones.filter((pt) => pt.vivo && pt.mesh.visible).map((pt) => pt.mesh),
       ...this.gestorEntidades.recursos.filter((r) => r.mesh.visible).map((r) => r.mesh),
     ];
-    if (this.gestorEntidades.centroUrbano?.vivo && this.gestorEntidades.centroUrbano.mesh.visible) {
-      objetivos.push(this.gestorEntidades.centroUrbano.mesh);
+    for (const tc of this.gestorEntidades.centrosUrbanosJugador) {
+      if (tc.vivo && tc.mesh.visible) objetivos.push(tc.mesh);
     }
     if (
       this.gestorEntidades.centroUrbanoEnemigo?.vivo &&
@@ -946,7 +1015,7 @@ export class SistemaControles {
       this.establecerSeleccion('universidad', [entidad]);
     } else if (entidad.tipo === 'torre') {
       this.establecerSeleccion('torre', [entidad]);
-    } else if (entidad.tipo === 'muralla' || entidad.tipo === 'porton') {
+    } else if (entidad.tipo === 'muralla' || entidad.tipo === 'porton' || entidad.tipo === 'vivienda' || entidad.tipo === 'deposito' || entidad.tipo === 'carreta') {
       this.establecerSeleccion('fortificacion', [entidad]);
     } else if (entidad.tipo === 'recurso') {
       this.establecerSeleccion('recurso', [entidad]);
@@ -1071,6 +1140,15 @@ export class SistemaControles {
         ),
         ...this.gestorEntidades.torres.filter(
           (t) => t.vivo && t.bando === 'jugador' && t.enConstruccion
+        ),
+        ...this.gestorEntidades.viviendas.filter(
+          (v) => v.vivo && v.bando === 'jugador' && v.enConstruccion
+        ),
+        ...this.gestorEntidades.depositos.filter(
+          (dp) => dp.vivo && dp.bando === 'jugador' && dp.enConstruccion
+        ),
+        ...this.gestorEntidades.centrosUrbanosJugador.filter(
+          (tc) => tc.vivo && tc.enConstruccion
         ),
         ...this.gestorEntidades.murallas.filter(
           (mr) => mr.vivo && mr.bando === 'jugador' && mr.enConstruccion
@@ -1242,9 +1320,21 @@ export class SistemaControles {
    * Aplica visualmente los anillos de selección y notifica al HUD.
    */
   establecerSeleccion(tipo, entidades) {
-    if (this.gestorEntidades.centroUrbano) {
-      this.gestorEntidades.centroUrbano.seleccionado = false;
-      this.gestorEntidades.centroUrbano.anilloSeleccion.visible = false;
+    for (const tc of this.gestorEntidades.centrosUrbanosJugador) {
+      tc.seleccionado = false;
+      tc.anilloSeleccion.visible = false;
+    }
+    for (const v of this.gestorEntidades.viviendas) {
+      v.seleccionado = false;
+      v.anilloSeleccion.visible = false;
+    }
+    for (const dp of this.gestorEntidades.depositos) {
+      dp.seleccionado = false;
+      dp.anilloSeleccion.visible = false;
+    }
+    for (const cr of this.gestorEntidades.carretas) {
+      cr.seleccionado = false;
+      cr.anilloSeleccion.visible = false;
     }
     if (this.gestorEntidades.centroUrbanoEnemigo) {
       this.gestorEntidades.centroUrbanoEnemigo.seleccionado = false;
@@ -1328,6 +1418,9 @@ export class SistemaControles {
       this.fantasmaHangar,
       this.fantasmaUniversidad,
       this.fantasmaTorre,
+      this.fantasmaVivienda,
+      this.fantasmaCentroUrbano,
+      this.fantasmaDeposito,
       this.fantasmaMuralla,
       this.fantasmaPorton,
     ]) {

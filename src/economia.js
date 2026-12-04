@@ -22,6 +22,16 @@ export const COSTE_UNIVERSIDAD_ORO = 80;
 export const TIEMPO_CONSTRUCCION_UNIVERSIDAD = 5.0;
 export const COSTE_TORRE_HIERRO = 80;
 export const TIEMPO_CONSTRUCCION_TORRE = 3.5;
+export const COSTE_VIVIENDA_ALIMENTO = 40;
+export const COSTE_VIVIENDA_HIERRO = 30;
+export const COSTE_CENTRO_HIERRO = 250;
+export const COSTE_CENTRO_ORO = 150;
+export const COSTE_DEPOSITO_HIERRO = 90;
+export const COSTE_DEPOSITO_ORO = 30;
+export const COSTE_REEMPLAZO_CARRETA_ALIMENTO = 25;
+export const POBLACION_TOPE_ABSOLUTO = 100;
+export const POBLACION_POR_CENTRO = 10;
+export const POBLACION_POR_VIVIENDA = 8;
 export const COSTE_MURALLA_HIERRO = 25;
 export const TIEMPO_CONSTRUCCION_MURALLA = 2.0;
 export const COSTE_CONVERSION_PUERTA_HIERRO = 10;
@@ -51,9 +61,8 @@ export class SistemaEconomia {
     this.alimento = 250;
     this.hierro = 200;
     this.oro = 50;
-    this.poblacionMax = 30;
 
-    // Cola de producción de aldeanos en el Centro Urbano
+    // Cola de producción legacy (sincronizada con el Centro Urbano principal)
     this.colaProduccion = [];
 
     // Árbol de tecnologías permanentes del Centro de Investigación
@@ -82,6 +91,19 @@ export class SistemaEconomia {
     this.navegacion = navegacion;
   }
 
+  get poblacionMax() {
+    const centros = this.gestorEntidades.centrosUrbanosJugador.filter(
+      (tc) => tc.vivo && !tc.enConstruccion
+    ).length;
+    const viviendas = this.gestorEntidades.viviendas.filter(
+      (v) => v.vivo && v.bando === 'jugador' && !v.enConstruccion
+    ).length;
+    return Math.min(
+      POBLACION_TOPE_ABSOLUTO,
+      centros * POBLACION_POR_CENTRO + viviendas * POBLACION_POR_VIVIENDA
+    );
+  }
+
   obtenerPoblacionActual() {
     const militaresJugador = this.gestorEntidades.unidadesMilitares.filter(
       (u) => u.vivo && u.bando === 'jugador'
@@ -91,6 +113,11 @@ export class SistemaEconomia {
 
   obtenerPoblacionReservada() {
     let enColaEdificios = 0;
+    for (const tc of this.gestorEntidades.centrosUrbanosJugador) {
+      if (tc.vivo && !tc.enConstruccion) {
+        enColaEdificios += tc.colaProduccion.length;
+      }
+    }
     for (const c of this.gestorEntidades.cuarteles) {
       if (c.vivo && c.bando === 'jugador') {
         enColaEdificios += c.colaEntrenamiento.length;
@@ -106,23 +133,25 @@ export class SistemaEconomia {
         enColaEdificios += h.colaEntrenamiento.length;
       }
     }
-    return this.obtenerPoblacionActual() + this.colaProduccion.length + enColaEdificios;
+    return this.obtenerPoblacionActual() + enColaEdificios;
   }
 
-  puedeEntrenarAldeano() {
+  puedeEntrenarAldeano(centro = null) {
+    const tc = centro || this.gestorEntidades.centroUrbano;
     return (
-      Boolean(this.gestorEntidades.centroUrbano?.vivo) &&
+      Boolean(tc?.vivo && !tc.enConstruccion) &&
       this.alimento >= COSTE_ALDEANO_ALIMENTO &&
       this.obtenerPoblacionReservada() < this.poblacionMax
     );
   }
 
-  solicitarAldeano() {
-    if (!this.gestorEntidades.centroUrbano?.vivo) return false;
+  solicitarAldeano(centro = null) {
+    const tc = centro || this.gestorEntidades.centroUrbano;
+    if (!tc?.vivo || tc.enConstruccion) return false;
 
     if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
       this.notificar?.(
-        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        `¡Construye más Viviendas para aumentar la población! (${this.obtenerPoblacionActual()}/${this.poblacionMax})`,
         'error'
       );
       return false;
@@ -137,7 +166,7 @@ export class SistemaEconomia {
     }
 
     this.alimento -= COSTE_ALDEANO_ALIMENTO;
-    this.colaProduccion.push({
+    tc.colaProduccion.push({
       tipo: 'aldeano',
       nombreBase: 'Aldeano',
       progreso: 0,
@@ -146,20 +175,22 @@ export class SistemaEconomia {
     return true;
   }
 
-  puedeEntrenarExplorador() {
+  puedeEntrenarExplorador(centro = null) {
+    const tc = centro || this.gestorEntidades.centroUrbano;
     return (
-      Boolean(this.gestorEntidades.centroUrbano?.vivo) &&
+      Boolean(tc?.vivo && !tc.enConstruccion) &&
       this.alimento >= COSTE_EXPLORADOR_ALIMENTO &&
       this.obtenerPoblacionReservada() < this.poblacionMax
     );
   }
 
-  solicitarExplorador() {
-    if (!this.gestorEntidades.centroUrbano?.vivo) return false;
+  solicitarExplorador(centro = null) {
+    const tc = centro || this.gestorEntidades.centroUrbano;
+    if (!tc?.vivo || tc.enConstruccion) return false;
 
     if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
       this.notificar?.(
-        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        `¡Construye más Viviendas para aumentar la población! (${this.obtenerPoblacionActual()}/${this.poblacionMax})`,
         'error'
       );
       return false;
@@ -174,7 +205,7 @@ export class SistemaEconomia {
     }
 
     this.alimento -= COSTE_EXPLORADOR_ALIMENTO;
-    this.colaProduccion.push({
+    tc.colaProduccion.push({
       tipo: 'explorador',
       nombreBase: UNIDAD_EXPLORADOR.nombreBase,
       progreso: 0,
@@ -183,9 +214,10 @@ export class SistemaEconomia {
     return true;
   }
 
-  obtenerProgresoEntrenamiento() {
-    if (this.colaProduccion.length === 0) return 0;
-    const actual = this.colaProduccion[0];
+  obtenerProgresoEntrenamiento(centro = null) {
+    const tc = centro || this.gestorEntidades.centroUrbano;
+    if (!tc || tc.colaProduccion.length === 0) return 0;
+    const actual = tc.colaProduccion[0];
     return Math.min(1, actual.progreso / actual.duracion);
   }
 
@@ -301,15 +333,131 @@ export class SistemaEconomia {
     return porton;
   }
 
+  puedeConstruirVivienda() {
+    return this.alimento >= COSTE_VIVIENDA_ALIMENTO && this.hierro >= COSTE_VIVIENDA_HIERRO;
+  }
+
+  colocarYConstruirVivienda(aldeanos, punto) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+    if (!this.puedeConstruirVivienda()) {
+      this.notificar?.(
+        `Recursos insuficientes: necesitas ${COSTE_VIVIENDA_ALIMENTO} Alimento y ${COSTE_VIVIENDA_HIERRO} Hierro para una Vivienda.`,
+        'error'
+      );
+      return null;
+    }
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 2.1)) {
+      this.notificar?.('No se puede construir la Vivienda aquí: terreno ocupado o empinado.', 'error');
+      return null;
+    }
+    this.alimento -= COSTE_VIVIENDA_ALIMENTO;
+    this.hierro -= COSTE_VIVIENDA_HIERRO;
+    const vivienda = this.gestorEntidades.crearVivienda(punto.x, punto.z, 'jugador', true);
+    this.ordenarConstruir(aldeanos, vivienda);
+    this.notificar?.('🏠 Construcción de Vivienda iniciada (+8 población).', 'info');
+    return vivienda;
+  }
+
+  puedeConstruirCentroUrbano() {
+    return this.hierro >= COSTE_CENTRO_HIERRO && this.oro >= COSTE_CENTRO_ORO;
+  }
+
+  colocarYConstruirCentroUrbano(aldeanos, punto) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+    if (!this.puedeConstruirCentroUrbano()) {
+      this.notificar?.(
+        `Recursos insuficientes: necesitas ${COSTE_CENTRO_HIERRO} Hierro y ${COSTE_CENTRO_ORO} Oro para un Centro Urbano.`,
+        'error'
+      );
+      return null;
+    }
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 3.9)) {
+      this.notificar?.('No se puede fundar el Centro Urbano aquí: terreno ocupado o empinado.', 'error');
+      return null;
+    }
+    this.hierro -= COSTE_CENTRO_HIERRO;
+    this.oro -= COSTE_CENTRO_ORO;
+    const centro = this.gestorEntidades.crearCentroUrbano(punto.x, punto.z, 'jugador', true);
+    this.ordenarConstruir(aldeanos, centro);
+    this.notificar?.('🏛️ Fundación de nuevo Centro Urbano iniciada (+10 población).', 'info');
+    return centro;
+  }
+
+  puedeConstruirDeposito() {
+    return this.hierro >= COSTE_DEPOSITO_HIERRO && this.oro >= COSTE_DEPOSITO_ORO;
+  }
+
+  colocarYConstruirDeposito(aldeanos, punto) {
+    if (!aldeanos || aldeanos.length === 0) return null;
+    if (!this.puedeConstruirDeposito()) {
+      this.notificar?.(
+        `Recursos insuficientes: necesitas ${COSTE_DEPOSITO_HIERRO} Hierro y ${COSTE_DEPOSITO_ORO} Oro para un Depósito de Recursos.`,
+        'error'
+      );
+      return null;
+    }
+    if (!this.gestorEntidades.posicionValidaParaEdificio(punto.x, punto.z, 2.6)) {
+      this.notificar?.('No se puede construir el Depósito aquí: terreno ocupado o empinado.', 'error');
+      return null;
+    }
+    this.hierro -= COSTE_DEPOSITO_HIERRO;
+    this.oro -= COSTE_DEPOSITO_ORO;
+    const deposito = this.gestorEntidades.crearDepositoRecursos(punto.x, punto.z, 'jugador', true);
+    this.ordenarConstruir(aldeanos, deposito);
+    this.notificar?.('📦 Construcción de Depósito de Recursos iniciada (incluye Carreta automática).', 'info');
+    return deposito;
+  }
+
+  obtenerCentroUrbanoMasCercano(pos) {
+    let mejor = null;
+    let mejorD2 = Infinity;
+    for (const tc of this.gestorEntidades.centrosUrbanosJugador) {
+      if (!tc.vivo || tc.enConstruccion) continue;
+      const dx = tc.posicion.x - pos.x;
+      const dz = tc.posicion.z - pos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < mejorD2) {
+        mejorD2 = d2;
+        mejor = tc;
+      }
+    }
+    return mejor;
+  }
+
+  obtenerPuntoEntregaMasCercano(pos) {
+    let mejor = this.obtenerCentroUrbanoMasCercano(pos);
+    let mejorD2 = mejor
+      ? (mejor.posicion.x - pos.x) ** 2 + (mejor.posicion.z - pos.z) ** 2
+      : Infinity;
+    for (const dp of this.gestorEntidades.depositos) {
+      if (!dp.vivo || dp.bando !== 'jugador' || dp.enConstruccion) continue;
+      const dx = dp.posicion.x - pos.x;
+      const dz = dp.posicion.z - pos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < mejorD2) {
+        mejorD2 = d2;
+        mejor = dp;
+      }
+    }
+    return mejor;
+  }
+
   puedeDemolerEstructura(entidad) {
     if (!entidad || !entidad.vivo || entidad.bando !== 'jugador' || !entidad.esEdificio) {
       return false;
     }
-    return entidad.tipo !== 'centro_urbano';
+    if (entidad.tipo === 'centro_urbano') {
+      const vivos = this.gestorEntidades.centrosUrbanosJugador.filter((tc) => tc.vivo).length;
+      return vivos > 1;
+    }
+    return true;
   }
 
   obtenerReembolsoDemolicion(entidad) {
     const tabla = {
+      centro_urbano: { hierro: COSTE_CENTRO_HIERRO, oro: COSTE_CENTRO_ORO, alimento: 0 },
+      vivienda: { hierro: COSTE_VIVIENDA_HIERRO, oro: 0, alimento: COSTE_VIVIENDA_ALIMENTO },
+      deposito: { hierro: COSTE_DEPOSITO_HIERRO, oro: COSTE_DEPOSITO_ORO, alimento: 0 },
       cuartel: { hierro: COSTE_CUARTEL_HIERRO, oro: 0, alimento: 0 },
       fabrica: { hierro: COSTE_FABRICA_HIERRO, oro: COSTE_FABRICA_ORO, alimento: 0 },
       hangar: { hierro: COSTE_HANGAR_HIERRO, oro: COSTE_HANGAR_ORO, alimento: 0 },
@@ -694,7 +842,7 @@ export class SistemaEconomia {
 
     if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
       this.notificar?.(
-        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        `¡Construye más Viviendas para aumentar la población! (${this.obtenerPoblacionActual()}/${this.poblacionMax})`,
         'error'
       );
       return false;
@@ -748,7 +896,7 @@ export class SistemaEconomia {
 
     if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
       this.notificar?.(
-        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        `¡Construye más Viviendas para aumentar la población! (${this.obtenerPoblacionActual()}/${this.poblacionMax})`,
         'error'
       );
       return false;
@@ -796,7 +944,7 @@ export class SistemaEconomia {
 
     if (this.obtenerPoblacionReservada() >= this.poblacionMax) {
       this.notificar?.(
-        `Límite de población alcanzado (${this.poblacionMax}/${this.poblacionMax}).`,
+        `¡Construye más Viviendas para aumentar la población! (${this.obtenerPoblacionActual()}/${this.poblacionMax})`,
         'error'
       );
       return false;
@@ -975,6 +1123,105 @@ export class SistemaEconomia {
     this._actualizarProduccionHangares(dt);
     this._actualizarInvestigacionTecnologica(dt);
     this._actualizarAldeanos(dt);
+    this._actualizarDepositosYCarretas(dt);
+  }
+
+  _actualizarDepositosYCarretas(dt) {
+    // 1. Gestión de almacenes de Depósitos y reemplazo de Carretas destruidas (15s · 25 Alimento)
+    for (const dp of this.gestorEntidades.depositos) {
+      if (!dp.vivo || dp.bando !== 'jugador' || dp.enConstruccion) continue;
+
+      if (!dp.carreta || !dp.carreta.vivo) {
+        dp.carreta = null;
+        if (dp.temporizadorReemplazoCarreta > 0) {
+          dp.temporizadorReemplazoCarreta = Math.max(0, dp.temporizadorReemplazoCarreta - dt);
+        } else if (this.alimento >= COSTE_REEMPLAZO_CARRETA_ALIMENTO) {
+          this.alimento -= COSTE_REEMPLAZO_CARRETA_ALIMENTO;
+          this.gestorEntidades.crearCarretaSuministro(dp);
+          this.notificar?.(`🚛 Nueva Carreta de Suministro despachada en ${dp.nombre} (-25 Alimento).`, 'info');
+        }
+        continue;
+      }
+
+      const totalAlmacen = dp.almacen.alimento + dp.almacen.hierro + dp.almacen.oro;
+      if (totalAlmacen > 0) {
+        dp.temporizadorEnvio = (dp.temporizadorEnvio || 0) + dt;
+      } else {
+        dp.temporizadorEnvio = 0;
+      }
+
+      const carreta = dp.carreta;
+      if (
+        carreta.estado === 'esperando' &&
+        (totalAlmacen >= 30 || (totalAlmacen > 0 && dp.temporizadorEnvio >= 12.0))
+      ) {
+        const centro = this.obtenerCentroUrbanoMasCercano(dp.posicion);
+        if (centro) {
+          carreta.carga.alimento = dp.almacen.alimento;
+          carreta.carga.hierro = dp.almacen.hierro;
+          carreta.carga.oro = dp.almacen.oro;
+          dp.almacen.alimento = 0;
+          dp.almacen.hierro = 0;
+          dp.almacen.oro = 0;
+          dp.temporizadorEnvio = 0;
+
+          carreta.centroObjetivo = centro;
+          carreta.estado = 'entregando';
+          const cargaVis = carreta.modeloEpoca1?.getObjectByName('cargaVisual');
+          if (cargaVis) cargaVis.visible = true;
+          this.navegacion?.asignarRutaUnidad(carreta, centro.posicion);
+        }
+      }
+    }
+
+    // 2. Movimiento A* de las Carretas de Suministro
+    for (const c of this.gestorEntidades.carretas) {
+      if (!c.vivo || c.estado === 'esperando') continue;
+
+      if (c.estado === 'entregando') {
+        if (!c.centroObjetivo || !c.centroObjetivo.vivo) {
+          c.centroObjetivo = this.obtenerCentroUrbanoMasCercano(c.posicion);
+          if (!c.centroObjetivo) {
+            c.estado = 'esperando';
+            continue;
+          }
+        }
+        const llego = this._moverHacia(c, c.centroObjetivo.posicion, dt);
+        const dist = c.posicion.distanceTo(c.centroObjetivo.posicion);
+        if (llego || dist <= (c.centroObjetivo.radio || 3.9) + 1.4) {
+          // Descargar recursos al marcador global del jugador
+          for (const tipo of ['oro', 'hierro', 'alimento']) {
+            const cant = c.carga[tipo] || 0;
+            if (cant > 0) {
+              this[tipo] += cant;
+              this.audio?.reproducirDeposito(tipo);
+              this.alDepositarRecurso?.(tipo, cant, c.centroObjetivo.posicion);
+              c.carga[tipo] = 0;
+            }
+          }
+          const cargaVis = c.modeloEpoca1?.getObjectByName('cargaVisual');
+          if (cargaVis) cargaVis.visible = false;
+
+          if (c.deposito?.vivo) {
+            c.estado = 'regresando';
+            this.navegacion?.asignarRutaUnidad(c, c.deposito.posicion);
+          } else {
+            c.estado = 'esperando';
+          }
+        }
+      } else if (c.estado === 'regresando') {
+        if (!c.deposito || !c.deposito.vivo) {
+          c.estado = 'esperando';
+          continue;
+        }
+        const llego = this._moverHacia(c, c.deposito.posicion, dt);
+        const dist = c.posicion.distanceTo(c.deposito.posicion);
+        if (llego || dist <= (c.deposito.radio || 2.55) + 1.4) {
+          c.estado = 'esperando';
+          c.rutaWaypoints = [];
+        }
+      }
+    }
   }
 
   _actualizarInvestigacionTecnologica(dt) {
@@ -1016,27 +1263,30 @@ export class SistemaEconomia {
   }
 
   _actualizarProduccionAldeanos(dt) {
-    if (!this.gestorEntidades.centroUrbano?.vivo) {
-      this.colaProduccion.length = 0;
-      return;
-    }
-    if (this.colaProduccion.length === 0) return;
+    for (const tc of this.gestorEntidades.centrosUrbanosJugador) {
+      if (!tc.vivo || tc.enConstruccion || !tc.colaProduccion || tc.colaProduccion.length === 0) {
+        continue;
+      }
 
-    const item = this.colaProduccion[0];
-    item.progreso += dt;
+      const item = tc.colaProduccion[0];
+      item.progreso += dt;
 
-    if (item.progreso >= item.duracion) {
-      this.colaProduccion.shift();
-      const puntoSpawn = this.gestorEntidades.obtenerPuntoSpawnCentroUrbano();
-      if (item.tipo === 'explorador') {
-        const explorador = this.gestorEntidades.crearUnidadMilitar(puntoSpawn.x, puntoSpawn.z, {
-          bando: 'jugador',
-          ...UNIDAD_EXPLORADOR,
-        });
-        this.notificar?.(`${explorador.nombre} listo para explorar el mapa.`, 'info');
-      } else {
-        const nuevoAldeano = this.gestorEntidades.crearAldeano(puntoSpawn.x, puntoSpawn.z);
-        this.notificar?.(`${nuevoAldeano.nombre} listo en el Centro Urbano.`, 'info');
+      if (item.progreso >= item.duracion) {
+        tc.colaProduccion.shift();
+        const puntoSpawn = this.gestorEntidades.obtenerPuntoSpawnEdificio(
+          tc,
+          this.gestorEntidades.aldeanos.length + this.gestorEntidades.unidadesMilitares.length
+        );
+        if (item.tipo === 'explorador') {
+          const explorador = this.gestorEntidades.crearUnidadMilitar(puntoSpawn.x, puntoSpawn.z, {
+            bando: 'jugador',
+            ...UNIDAD_EXPLORADOR,
+          });
+          this.notificar?.(`${explorador.nombre} listo en ${tc.nombre}.`, 'info');
+        } else {
+          const nuevoAldeano = this.gestorEntidades.crearAldeano(puntoSpawn.x, puntoSpawn.z);
+          this.notificar?.(`${nuevoAldeano.nombre} listo en ${tc.nombre}.`, 'info');
+        }
       }
     }
   }
@@ -1226,28 +1476,39 @@ export class SistemaEconomia {
             this._mirarHacia(a, a.recursoObjetivo.posicion);
           }
         } else if (a.estado === 'regresando') {
-          if (!centroUrbano || !centroUrbano.vivo) {
+          const puntoEntrega =
+            a.entregaObjetivo?.vivo && !a.entregaObjetivo.enConstruccion
+              ? a.entregaObjetivo
+              : this.obtenerPuntoEntregaMasCercano(a.posicion);
+          if (!puntoEntrega) {
             a.estado = 'inactivo';
             a.enMovimiento = false;
             a.destino = null;
             continue;
           }
-          const distTC = a.posicion.distanceTo(centroUrbano.posicion);
-          if (llego || distTC <= centroUrbano.radio + 0.95) {
+          a.entregaObjetivo = puntoEntrega;
+          const distEntrega = a.posicion.distanceTo(puntoEntrega.posicion);
+          if (llego || distEntrega <= puntoEntrega.radio + 0.95) {
             if (a.cantidadCarga > 0 && a.tipoCarga) {
-              if (a.tipoCarga === 'alimento') {
-                this.alimento += a.cantidadCarga;
-              } else if (a.tipoCarga === 'hierro') {
-                this.hierro += a.cantidadCarga;
-              } else if (a.tipoCarga === 'oro') {
-                this.oro += a.cantidadCarga;
+              if (puntoEntrega.tipo === 'deposito') {
+                puntoEntrega.almacen[a.tipoCarga] =
+                  (puntoEntrega.almacen[a.tipoCarga] || 0) + a.cantidadCarga;
+              } else {
+                if (a.tipoCarga === 'alimento') {
+                  this.alimento += a.cantidadCarga;
+                } else if (a.tipoCarga === 'hierro') {
+                  this.hierro += a.cantidadCarga;
+                } else if (a.tipoCarga === 'oro') {
+                  this.oro += a.cantidadCarga;
+                }
               }
               this.audio?.reproducirDeposito(a.tipoCarga);
-              this.alDepositarRecurso?.(a.tipoCarga, a.cantidadCarga, centroUrbano.posicion);
+              this.alDepositarRecurso?.(a.tipoCarga, a.cantidadCarga, puntoEntrega.posicion);
             }
 
             a.cantidadCarga = 0;
             a.tipoCarga = null;
+            a.entregaObjetivo = null;
             a.paqueteCarga.visible = false;
 
             if (a.recursoObjetivo) {
@@ -1363,9 +1624,11 @@ export class SistemaEconomia {
             a.tipoCarga === 'oro' ? 0xf59e0b : a.tipoCarga === 'hierro' ? 0x93c5fd : 0xfde047
           );
 
-          if (centroUrbano?.vivo) {
+          const puntoEntrega = this.obtenerPuntoEntregaMasCercano(a.posicion);
+          if (puntoEntrega) {
+            a.entregaObjetivo = puntoEntrega;
             a.estado = 'regresando';
-            a.destino = this._calcularPuntoEnPerimetro(centroUrbano, a.posicion, i);
+            a.destino = this._calcularPuntoEnPerimetro(puntoEntrega, a.posicion, i);
           } else {
             a.estado = 'inactivo';
           }
@@ -1402,8 +1665,18 @@ export class SistemaEconomia {
 
         this.audio?.reproducirConstruccion();
         this.gestorEntidades.crearPulsoImpacto(obra.posicion, 0x4ade80, 3.2, 0.7);
+        if (obra.tipo === 'deposito' && !obra.carreta) {
+          this.gestorEntidades.crearCarretaSuministro(obra);
+        }
+
         const mensaje =
-          obra.tipo === 'torre'
+          obra.tipo === 'vivienda'
+            ? `🏠 ¡${obra.nombre} completada! (+8 población máxima)`
+            : obra.tipo === 'centro_urbano'
+            ? `🏛️ ¡${obra.nombre} fundado! (+10 población máxima y producción activa)`
+            : obra.tipo === 'deposito'
+            ? `📦 ¡${obra.nombre} operativo! Carreta de suministro desplegada.`
+            : obra.tipo === 'torre'
             ? `¡${obra.nombre} operativa! Protegerá tu base automáticamente.`
             : obra.tipo === 'muralla'
             ? `¡${obra.nombre} levantada!`

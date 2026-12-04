@@ -152,13 +152,15 @@ export class SistemaNavegacion {
 
     // 1. Edificios aliados y enemigos (radio + margen de seguridad de 1.5u)
     const edificios = [
-      ge.centroUrbano,
+      ...ge.centrosUrbanosJugador,
       ge.centroUrbanoEnemigo,
       ...ge.cuarteles,
       ...ge.fabricas,
       ...ge.hangares,
       ...ge.universidades,
       ...ge.torres,
+      ...ge.viviendas,
+      ...ge.depositos,
     ];
     for (const ed of edificios) {
       if (!ed || !ed.vivo) continue;

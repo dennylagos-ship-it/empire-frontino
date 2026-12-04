@@ -145,12 +145,28 @@ export class SistemaNiebla {
     // 2. Revelar visión alrededor de todas las unidades y edificios vivos del jugador
     const g = this.gestorEntidades;
 
-    if (g.centroUrbano?.vivo) {
-      this._revelarCirculo(
-        g.centroUrbano.posicion.x,
-        g.centroUrbano.posicion.z,
-        g.centroUrbano.radioVisionNiebla ?? 30
-      );
+    for (const tc of g.centrosUrbanosJugador) {
+      if (tc.vivo) {
+        this._revelarCirculo(tc.posicion.x, tc.posicion.z, tc.radioVisionNiebla ?? 32);
+      }
+    }
+
+    for (const v of g.viviendas) {
+      if (v.vivo && v.bando === 'jugador') {
+        this._revelarCirculo(v.posicion.x, v.posicion.z, v.radioVisionNiebla ?? 12);
+      }
+    }
+
+    for (const dp of g.depositos) {
+      if (dp.vivo && dp.bando === 'jugador') {
+        this._revelarCirculo(dp.posicion.x, dp.posicion.z, dp.radioVisionNiebla ?? 18);
+      }
+    }
+
+    for (const cr of g.carretas) {
+      if (cr.vivo) {
+        this._revelarCirculo(cr.posicion.x, cr.posicion.z, cr.radioVisionNiebla ?? 14);
+      }
     }
 
     for (const c of g.cuarteles) {

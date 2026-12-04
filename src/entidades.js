@@ -1597,12 +1597,16 @@ export class GestorEntidades {
     this.escena = escena;
     this.colorJugadorHex = colorJugadorHex;
     this.centroUrbano = null;
+    this.centrosUrbanosJugador = [];
     this.centroUrbanoEnemigo = null;
     this.cuarteles = [];
     this.fabricas = [];
     this.hangares = [];
     this.universidades = [];
     this.torres = [];
+    this.viviendas = [];
+    this.depositos = [];
+    this.carretas = [];
     this.murallas = [];
     this.portones = [];
     this.recursos = [];
@@ -1614,11 +1618,15 @@ export class GestorEntidades {
 
     this.siguienteIdAldeano = 1;
     this.siguienteIdMilitar = 1;
+    this.siguienteIdCentro = 1;
     this.siguienteIdCuartel = 1;
     this.siguienteIdFabrica = 1;
     this.siguienteIdHangar = 1;
     this.siguienteIdUniversidad = 1;
     this.siguienteIdTorre = 1;
+    this.siguienteIdVivienda = 1;
+    this.siguienteIdDeposito = 1;
+    this.siguienteIdCarreta = 1;
     this.siguienteIdMuralla = 1;
     this.siguienteIdPorton = 1;
     this.epocaActual = 1;
@@ -1640,7 +1648,7 @@ export class GestorEntidades {
   /**
    * Crea un Centro Urbano (jugador o enemigo).
    */
-  crearCentroUrbano(x = 0, z = 0, bando = 'jugador') {
+  crearCentroUrbano(x = 0, z = 0, bando = 'jugador', enConstruccion = false) {
     const esEnemigo = bando === 'enemigo';
     const grupo = new THREE.Group();
     grupo.position.set(x, obtenerElevacionSuelo(x, z), z);
@@ -1648,8 +1656,26 @@ export class GestorEntidades {
     const modeloEpoca1 = construirModeloCentroEpoca1(esEnemigo, this.colorJugadorHex);
     const modeloEpoca2 = esEnemigo ? null : construirModeloCentroEpoca2(this.colorJugadorHex);
     const modeloEpoca3 = esEnemigo ? null : construirModeloCentroEpoca3();
-    if (modeloEpoca2) modeloEpoca2.visible = false;
-    if (modeloEpoca3) modeloEpoca3.visible = false;
+    const andamio = construirAndamioConstruccion();
+    andamio.scale.set(1.45, 1.25, 1.35);
+
+    if (!esEnemigo) {
+      modeloEpoca1.visible = this.epocaActual === 1;
+      if (modeloEpoca2) modeloEpoca2.visible = this.epocaActual === 2;
+      if (modeloEpoca3) modeloEpoca3.visible = this.epocaActual >= 3;
+    } else {
+      if (modeloEpoca2) modeloEpoca2.visible = false;
+      if (modeloEpoca3) modeloEpoca3.visible = false;
+    }
+
+    if (enConstruccion) {
+      modeloEpoca1.scale.y = 0.15;
+      if (modeloEpoca2) modeloEpoca2.scale.y = 0.15;
+      if (modeloEpoca3) modeloEpoca3.scale.y = 0.15;
+      andamio.visible = true;
+    } else {
+      andamio.visible = false;
+    }
 
     const anilloSeleccion = crearAnilloSeleccion(
       4.15,
@@ -1657,36 +1683,57 @@ export class GestorEntidades {
       esEnemigo ? 0xef4444 : 0x22c55e
     );
 
-    grupo.add(modeloEpoca1, anilloSeleccion);
+    grupo.add(modeloEpoca1, andamio, anilloSeleccion);
     if (modeloEpoca2) grupo.add(modeloEpoca2);
     if (modeloEpoca3) grupo.add(modeloEpoca3);
 
+    const numCentro = esEnemigo ? 0 : this.siguienteIdCentro++;
+    const maxHpReal = esEnemigo ? 500 : Math.round(500 * this.multiplicadorVidaJugador);
     const entidad = {
-      id: esEnemigo ? 'centro-urbano-enemigo' : 'centro-urbano-jugador',
+      id: esEnemigo ? 'centro-urbano-enemigo' : `centro-urbano-jugador-${numCentro}`,
       tipo: 'centro_urbano',
       bando,
       esEdificio: true,
-      nombre: esEnemigo ? 'Centro Urbano Enemigo' : 'Centro Urbano',
+      nombre: esEnemigo
+        ? 'Centro Urbano Enemigo'
+        : numCentro === 1
+        ? 'Centro Urbano'
+        : `Centro Urbano #${numCentro}`,
       mesh: grupo,
       modeloEpoca1,
       modeloEpoca2,
       modeloEpoca3,
+      andamio,
       anilloSeleccion,
       posicion: grupo.position,
       radio: 3.9,
-      radioVisionNiebla: esEnemigo ? 0 : 30,
+      radioVisionNiebla: esEnemigo ? 0 : 32,
       alturaBarraHp: 8.2,
       maxHpBase: 500,
-      hp: esEnemigo ? 500 : Math.round(500 * this.multiplicadorVidaJugador),
-      maxHp: esEnemigo ? 500 : Math.round(500 * this.multiplicadorVidaJugador),
+      hp: enConstruccion ? 100 : maxHpReal,
+      maxHp: maxHpReal,
+      hpBaseConstruccion: 100,
       vivo: true,
       seleccionado: false,
+      enConstruccion,
+      progresoConstruccion: enConstruccion ? 0 : 6.0,
+      tiempoConstruccion: 6.0,
+      colaProduccion: [],
       animacionEvolucion: 0,
       humoChimenea: modeloEpoca1.userData.humo || null,
     };
 
     etiquetarEntidad(grupo, entidad, true);
     this.escena.add(grupo);
+    if (esEnemigo) {
+      this.centroUrbanoEnemigo = entidad;
+    } else {
+      this.centrosUrbanosJugador.push(entidad);
+      if (!this.centroUrbano || !this.centroUrbano.vivo) {
+        this.centroUrbano = entidad;
+      }
+    }
+    this.navegacion?.actualizarMapaNavegacion();
 
     // Mejorar Centro Urbano Época II (City Kit) y Época III (Space Kit) para el jugador
     if (!esEnemigo && modeloEpoca2) {
@@ -1751,10 +1798,465 @@ export class GestorEntidades {
 
     if (esEnemigo) {
       this.centroUrbanoEnemigo = entidad;
-    } else {
+    } else if (!this.centroUrbano) {
       this.centroUrbano = entidad;
     }
     return entidad;
+  }
+
+  crearFantasmaCentroUrbano() {
+    const grupo = new THREE.Group();
+    const matFantasma = new THREE.MeshBasicMaterial({
+      color: 0x4ade80,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.6, 4.8), matFantasma);
+    base.position.y = 1.3;
+    grupo.add(base);
+    const techo = new THREE.Mesh(new THREE.ConeGeometry(4.2, 2.0, 4), matFantasma);
+    techo.rotation.y = Math.PI / 4;
+    techo.position.y = 3.5;
+    grupo.add(techo);
+    const borde = new THREE.Mesh(
+      new THREE.RingGeometry(3.8, 4.2, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    );
+    borde.rotation.x = -Math.PI / 2;
+    borde.position.y = 0.08;
+    grupo.add(borde);
+    grupo.visible = false;
+    this.escena.add(grupo);
+    return {
+      grupo,
+      setColorValido(valido) {
+        const hex = valido ? 0x4ade80 : 0xef4444;
+        matFantasma.color.setHex(hex);
+        borde.material.color.setHex(hex);
+      },
+    };
+  }
+
+  /**
+   * Crea una Vivienda (+8 población máxima, evoluciona visualmente en las 3 épocas).
+   */
+  crearVivienda(x, z, bando = 'jugador', enConstruccion = true) {
+    const grupo = new THREE.Group();
+    grupo.position.set(x, obtenerElevacionSuelo(x, z), z);
+
+    // Época I: Cabaña medieval de piedra, madera y tejado cálido
+    const modeloEpoca1 = new THREE.Group();
+    const matPiedra = new THREE.MeshStandardMaterial({ color: 0x8f8777, roughness: 0.95, flatShading: true });
+    const matEnlucido = new THREE.MeshStandardMaterial({ color: 0xe6d6b2, roughness: 0.9, flatShading: true });
+    const matMadera = new THREE.MeshStandardMaterial({ color: 0x5a3a1f, roughness: 0.9, flatShading: true });
+    const matTejado = new THREE.MeshStandardMaterial({ color: 0xc27828, roughness: 0.82, flatShading: true });
+    const matPuerta = new THREE.MeshStandardMaterial({ color: 0x2a1a10, roughness: 0.95, flatShading: true });
+    const zoc1 = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.45, 2.7), matPiedra);
+    zoc1.position.y = 0.225;
+    const muro1 = new THREE.Mesh(new THREE.BoxGeometry(2.9, 1.35, 2.5), matEnlucido);
+    muro1.position.y = 1.12;
+    const tej1 = crearTejadoDosAguas(3.3, 3.6, 1.35, matTejado);
+    tej1.position.y = 1.76;
+    const puerta1 = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.05, 0.14), matPuerta);
+    puerta1.position.set(0, 0.72, 1.26);
+    const chim1 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.5, 0.45), matPiedra);
+    chim1.position.set(-0.9, 2.45, -0.5);
+    const viga1 = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.16, 2.58), matMadera);
+    viga1.position.y = 1.75;
+    modeloEpoca1.add(zoc1, muro1, tej1, puerta1, chim1, viga1);
+
+    // Época II: Casa residencial moderna de hormigón y techo de color facción
+    const modeloEpoca2 = new THREE.Group();
+    const matPared2 = new THREE.MeshStandardMaterial({ color: 0xdbeafe, roughness: 0.72, flatShading: true });
+    const matTecho2 = new THREE.MeshStandardMaterial({ color: this.colorJugadorHex, roughness: 0.55, flatShading: true });
+    const matVidrio2 = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.2, metalness: 0.6, flatShading: true });
+    const cuerpo2 = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 2.8), matPared2);
+    cuerpo2.position.y = 1.1;
+    const techo2 = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.35, 3.1), matTecho2);
+    techo2.position.y = 2.35;
+    const vent2 = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 2.86), matVidrio2);
+    vent2.position.y = 1.35;
+    modeloEpoca2.add(cuerpo2, techo2, vent2);
+
+    // Época III: Módulo habitacional futurista con domo luminoso cian
+    const modeloEpoca3 = new THREE.Group();
+    const matTit3 = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.24, metalness: 0.72, flatShading: true });
+    const matNeon3 = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 1.2,
+      roughness: 0.15,
+      flatShading: true,
+    });
+    const base3 = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.95, 1.1, 8), matTit3);
+    base3.position.y = 0.55;
+    const domo3 = new THREE.Mesh(new THREE.SphereGeometry(1.45, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), matNeon3);
+    domo3.position.y = 1.05;
+    modeloEpoca3.add(base3, domo3);
+
+    const andamio = construirAndamioConstruccion();
+    andamio.scale.set(0.85, 0.8, 0.85);
+    modeloEpoca1.visible = this.epocaActual === 1;
+    modeloEpoca2.visible = this.epocaActual === 2;
+    modeloEpoca3.visible = this.epocaActual >= 3;
+    if (enConstruccion) {
+      modeloEpoca1.scale.y = 0.15;
+      modeloEpoca2.scale.y = 0.15;
+      modeloEpoca3.scale.y = 0.15;
+      andamio.visible = true;
+    } else {
+      andamio.visible = false;
+    }
+
+    const anilloSeleccion = crearAnilloSeleccion(2.05, 2.35, 0x22c55e);
+    grupo.add(modeloEpoca1, modeloEpoca2, modeloEpoca3, andamio, anilloSeleccion);
+
+    const num = this.siguienteIdVivienda++;
+    const maxHpReal = Math.round(180 * this.multiplicadorVidaJugador);
+    const entidad = {
+      id: `vivienda-${bando}-${num}`,
+      tipo: 'vivienda',
+      bando,
+      esEdificio: true,
+      nombre: `Vivienda #${num}`,
+      mesh: grupo,
+      modeloEpoca1,
+      modeloEpoca2,
+      modeloEpoca3,
+      andamio,
+      anilloSeleccion,
+      posicion: grupo.position,
+      radio: 2.0,
+      radioVisionNiebla: 12,
+      alturaBarraHp: 3.9,
+      maxHpBase: 180,
+      hp: enConstruccion ? 45 : maxHpReal,
+      maxHp: maxHpReal,
+      hpBaseConstruccion: 45,
+      vivo: true,
+      seleccionado: false,
+      enConstruccion,
+      progresoConstruccion: enConstruccion ? 0 : 2.5,
+      tiempoConstruccion: 2.5,
+      animacionEvolucion: 0,
+    };
+
+    etiquetarEntidad(grupo, entidad, true);
+    this.escena.add(grupo);
+    this.viviendas.push(entidad);
+    this.navegacion?.actualizarMapaNavegacion();
+    return entidad;
+  }
+
+  crearFantasmaVivienda() {
+    const grupo = new THREE.Group();
+    const matFantasma = new THREE.MeshBasicMaterial({
+      color: 0x4ade80,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+    });
+    const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(3.1, 1.8, 2.7), matFantasma);
+    cuerpo.position.y = 0.9;
+    grupo.add(cuerpo);
+    const techo = new THREE.Mesh(new THREE.ConeGeometry(2.3, 1.2, 4), matFantasma);
+    techo.rotation.y = Math.PI / 4;
+    techo.position.y = 2.4;
+    grupo.add(techo);
+    const borde = new THREE.Mesh(
+      new THREE.RingGeometry(1.9, 2.2, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    );
+    borde.rotation.x = -Math.PI / 2;
+    borde.position.y = 0.08;
+    grupo.add(borde);
+    grupo.visible = false;
+    this.escena.add(grupo);
+    return {
+      grupo,
+      setColorValido(valido) {
+        const hex = valido ? 0x4ade80 : 0xef4444;
+        matFantasma.color.setHex(hex);
+        borde.material.color.setHex(hex);
+      },
+    };
+  }
+
+  /**
+   * Crea un Depósito de Recursos (acopio cercano para aldeanos + 1 Carreta automática).
+   */
+  crearDepositoRecursos(x, z, bando = 'jugador', enConstruccion = true) {
+    const grupo = new THREE.Group();
+    grupo.position.set(x, obtenerElevacionSuelo(x, z), z);
+
+    // Época I: Almacén medieval de madera y piedra con techado abierto y cajas
+    const modeloEpoca1 = new THREE.Group();
+    const matPiedra = new THREE.MeshStandardMaterial({ color: 0x857867, roughness: 0.94, flatShading: true });
+    const matMadera = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.9, flatShading: true });
+    const matTecho = new THREE.MeshStandardMaterial({ color: this.colorJugadorHex, roughness: 0.72, flatShading: true });
+    const matOro = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.4, flatShading: true });
+    const base1 = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.35, 3.4), matPiedra);
+    base1.position.y = 0.175;
+    const muroFondo = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.8, 1.4), matMadera);
+    muroFondo.position.set(0, 1.25, -0.75);
+    for (const px of [-1.8, 1.8]) {
+      const poste = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.9, 0.24), matMadera);
+      poste.position.set(px, 1.3, 1.35);
+      modeloEpoca1.add(poste);
+    }
+    const tejado1 = crearTejadoDosAguas(3.9, 4.5, 1.3, matTecho);
+    tejado1.position.y = 2.15;
+    const pilaCajas = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.75, 0.9), matOro);
+    pilaCajas.position.set(-0.7, 0.72, 0.55);
+    modeloEpoca1.add(base1, muroFondo, tejado1, pilaCajas);
+
+    // Época II: Nave logística de acero con plataforma de carga
+    const modeloEpoca2 = new THREE.Group();
+    const matAcero = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.6, flatShading: true });
+    const matFacc2 = new THREE.MeshStandardMaterial({ color: this.colorJugadorHex, roughness: 0.48, flatShading: true });
+    const nave2 = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.4, 3.4), matAcero);
+    nave2.position.y = 1.2;
+    const franja2 = new THREE.Mesh(new THREE.BoxGeometry(4.48, 0.38, 3.48), matFacc2);
+    franja2.position.y = 2.15;
+    modeloEpoca2.add(nave2, franja2);
+
+    // Época III: Terminal de tele-carga futurista con anillo cian
+    const modeloEpoca3 = new THREE.Group();
+    const matTit3 = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.24, metalness: 0.75, flatShading: true });
+    const matCian3 = new THREE.MeshStandardMaterial({
+      color: 0x22d3ee,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 1.35,
+      flatShading: true,
+    });
+    const pad3 = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.9, 3.6), matTit3);
+    pad3.position.y = 0.45;
+    const nucleo3 = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.2, 2.2), matTit3);
+    nucleo3.position.set(0, 1.6, -0.35);
+    const luz3 = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.35, 2.3), matCian3);
+    luz3.position.set(0, 2.45, -0.35);
+    modeloEpoca3.add(pad3, nucleo3, luz3);
+
+    const andamio = construirAndamioConstruccion();
+    andamio.scale.set(1.05, 0.95, 0.95);
+    modeloEpoca1.visible = this.epocaActual === 1;
+    modeloEpoca2.visible = this.epocaActual === 2;
+    modeloEpoca3.visible = this.epocaActual >= 3;
+    if (enConstruccion) {
+      modeloEpoca1.scale.y = 0.15;
+      modeloEpoca2.scale.y = 0.15;
+      modeloEpoca3.scale.y = 0.15;
+      andamio.visible = true;
+    } else {
+      andamio.visible = false;
+    }
+
+    const anilloSeleccion = crearAnilloSeleccion(2.55, 2.88, 0x22c55e);
+    grupo.add(modeloEpoca1, modeloEpoca2, modeloEpoca3, andamio, anilloSeleccion);
+
+    const num = this.siguienteIdDeposito++;
+    const maxHpReal = Math.round(260 * this.multiplicadorVidaJugador);
+    const entidad = {
+      id: `deposito-${bando}-${num}`,
+      tipo: 'deposito',
+      bando,
+      esEdificio: true,
+      nombre: `Depósito de Recursos #${num}`,
+      mesh: grupo,
+      modeloEpoca1,
+      modeloEpoca2,
+      modeloEpoca3,
+      andamio,
+      anilloSeleccion,
+      posicion: grupo.position,
+      radio: 2.55,
+      radioVisionNiebla: 18,
+      alturaBarraHp: 4.5,
+      maxHpBase: 260,
+      hp: enConstruccion ? 60 : maxHpReal,
+      maxHp: maxHpReal,
+      hpBaseConstruccion: 60,
+      vivo: true,
+      seleccionado: false,
+      enConstruccion,
+      progresoConstruccion: enConstruccion ? 0 : 3.5,
+      tiempoConstruccion: 3.5,
+      almacen: { alimento: 0, hierro: 0, oro: 0 },
+      temporizadorEnvio: 0,
+      carreta: null,
+      temporizadorReemplazoCarreta: 0,
+      animacionEvolucion: 0,
+    };
+
+    etiquetarEntidad(grupo, entidad, true);
+    this.escena.add(grupo);
+    this.depositos.push(entidad);
+    this.navegacion?.actualizarMapaNavegacion();
+    return entidad;
+  }
+
+  crearFantasmaDeposito() {
+    const grupo = new THREE.Group();
+    const matFantasma = new THREE.MeshBasicMaterial({
+      color: 0x4ade80,
+      transparent: true,
+      opacity: 0.44,
+      depthWrite: false,
+    });
+    const caja = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.2, 3.4), matFantasma);
+    caja.position.y = 1.1;
+    grupo.add(caja);
+    const borde = new THREE.Mesh(
+      new THREE.RingGeometry(2.45, 2.8, 30),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      })
+    );
+    borde.rotation.x = -Math.PI / 2;
+    borde.position.y = 0.08;
+    grupo.add(borde);
+    grupo.visible = false;
+    this.escena.add(grupo);
+    return {
+      grupo,
+      setColorValido(valido) {
+        const hex = valido ? 0x4ade80 : 0xef4444;
+        matFantasma.color.setHex(hex);
+        borde.material.color.setHex(hex);
+      },
+    };
+  }
+
+  /**
+   * Crea una Carreta / Vehículo de Suministro vinculado a un Depósito de Recursos.
+   */
+  crearCarretaSuministro(deposito) {
+    const puntoSpawn = this.obtenerPuntoSpawnEdificio(deposito, 0);
+    const grupo = new THREE.Group();
+    grupo.position.set(puntoSpawn.x, obtenerElevacionSuelo(puntoSpawn.x, puntoSpawn.z), puntoSpawn.z);
+
+    // Fallback visual rápido por época
+    const modeloEpoca1 = new THREE.Group();
+    const matMad = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.9, flatShading: true });
+    const matCarga = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.65, flatShading: true });
+    const caja1 = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.55, 1.55), matMad);
+    caja1.position.y = 0.55;
+    const carga1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.45, 1.05), matCarga);
+    carga1.position.y = 0.95;
+    carga1.name = 'cargaVisual';
+    carga1.visible = false;
+    modeloEpoca1.add(caja1, carga1);
+
+    const modeloEpoca2 = new THREE.Group();
+    const matCam = new THREE.MeshStandardMaterial({ color: this.colorJugadorHex, roughness: 0.45, metalness: 0.45, flatShading: true });
+    const chasis2 = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.75, 1.9), matCam);
+    chasis2.position.y = 0.55;
+    modeloEpoca2.add(chasis2);
+
+    const modeloEpoca3 = new THREE.Group();
+    const matHover = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.78, flatShading: true });
+    const matNeon = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 1.4, flatShading: true });
+    const casco3 = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.55, 1.95), matHover);
+    casco3.position.y = 0.85;
+    const aura3 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.14, 1.6), matNeon);
+    aura3.position.y = 0.48;
+    modeloEpoca3.add(casco3, aura3);
+
+    modeloEpoca1.visible = this.epocaActual === 1;
+    modeloEpoca2.visible = this.epocaActual === 2;
+    modeloEpoca3.visible = this.epocaActual >= 3;
+
+    const anilloSeleccion = crearAnilloSeleccion(0.95, 1.18, 0xfacc15);
+    grupo.add(modeloEpoca1, modeloEpoca2, modeloEpoca3, anilloSeleccion);
+
+    const num = this.siguienteIdCarreta++;
+    const carreta = {
+      id: `carreta-${num}`,
+      tipo: 'carreta',
+      bando: 'jugador',
+      esEdificio: false,
+      esPesada: true,
+      nombre: `Carreta de Suministro #${num}`,
+      mesh: grupo,
+      modeloEpoca1,
+      modeloEpoca2,
+      modeloEpoca3,
+      anilloSeleccion,
+      posicion: grupo.position,
+      radio: 0.85,
+      radioVisionNiebla: 14,
+      alturaBarraHp: 2.3,
+      maxHpBase: 110,
+      hp: 110,
+      maxHp: 110,
+      vivo: true,
+      seleccionado: false,
+      deposito,
+      estado: 'esperando', // 'esperando' | 'entregando' | 'regresando'
+      carga: { alimento: 0, hierro: 0, oro: 0 },
+      centroObjetivo: null,
+      velocidadMovimiento: 6.2,
+      rutaWaypoints: [],
+      antiAtascoPos: null,
+      antiAtascoTiempo: 0,
+    };
+
+    etiquetarEntidad(grupo, carreta, true);
+    this.escena.add(grupo);
+    this.carretas.push(carreta);
+    deposito.carreta = carreta;
+
+    // Vestir con modelos GLB de Kenney por época
+    clonarModeloGLB('town/cart.glb', { anchoObjetivo: 1.75 })
+      .then((m1) => {
+        if (!carreta.vivo) return;
+        caja1.visible = false;
+        m1.rotation.y = Math.PI / 2;
+        modeloEpoca1.add(m1);
+        etiquetarEntidad(modeloEpoca1, carreta, true);
+      })
+      .catch(() => {});
+    clonarModeloGLB('car/truck.glb', { anchoObjetivo: 2.0, tinteHex: this.colorJugadorHex })
+      .then((m2) => {
+        if (!carreta.vivo) return;
+        chasis2.visible = false;
+        modeloEpoca2.add(m2);
+        etiquetarEntidad(modeloEpoca2, carreta, true);
+      })
+      .catch(() => {});
+    clonarModeloGLB('space/rover.glb', {
+      anchoObjetivo: 2.0,
+      tinteHex: this.colorJugadorHex,
+      emisivoHex: 0x06b6d4,
+      emisivoIntensidad: 0.3,
+    })
+      .then((m3) => {
+        if (!carreta.vivo) return;
+        casco3.visible = false;
+        m3.position.y = 0.25;
+        modeloEpoca3.add(m3);
+        etiquetarEntidad(modeloEpoca3, carreta, true);
+      })
+      .catch(() => {});
+
+    return carreta;
   }
 
   /**
@@ -4606,6 +5108,23 @@ export class GestorEntidades {
       const idx = this.portones.indexOf(entidad);
       if (idx !== -1) this.portones.splice(idx, 1);
       this.actualizarConexionesMurallas();
+    } else if (entidad.tipo === 'vivienda') {
+      const idx = this.viviendas.indexOf(entidad);
+      if (idx !== -1) this.viviendas.splice(idx, 1);
+    } else if (entidad.tipo === 'deposito') {
+      const idx = this.depositos.indexOf(entidad);
+      if (idx !== -1) this.depositos.splice(idx, 1);
+    } else if (entidad.tipo === 'carreta') {
+      const idx = this.carretas.indexOf(entidad);
+      if (idx !== -1) this.carretas.splice(idx, 1);
+      if (entidad.deposito && entidad.deposito.carreta === entidad) {
+        entidad.deposito.carreta = null;
+        entidad.deposito.temporizadorReemplazoCarreta = 15.0;
+      }
+    } else if (entidad.tipo === 'centro_urbano' && entidad.bando === 'jugador') {
+      const idx = this.centrosUrbanosJugador.indexOf(entidad);
+      if (idx !== -1) this.centrosUrbanosJugador.splice(idx, 1);
+      this.centroUrbano = this.centrosUrbanosJugador.find((tc) => tc.vivo) || null;
     }
 
     if (entidad.esEdificio) {
@@ -4618,13 +5137,16 @@ export class GestorEntidades {
    */
   obtenerEntidadesConVida() {
     const lista = [];
-    if (this.centroUrbano?.vivo) lista.push(this.centroUrbano);
+    for (const tc of this.centrosUrbanosJugador) if (tc.vivo) lista.push(tc);
     if (this.centroUrbanoEnemigo?.vivo) lista.push(this.centroUrbanoEnemigo);
     for (const c of this.cuarteles) if (c.vivo) lista.push(c);
     for (const f of this.fabricas) if (f.vivo) lista.push(f);
     for (const h of this.hangares) if (h.vivo) lista.push(h);
     for (const u of this.universidades) if (u.vivo) lista.push(u);
     for (const t of this.torres) if (t.vivo) lista.push(t);
+    for (const v of this.viviendas) if (v.vivo) lista.push(v);
+    for (const dp of this.depositos) if (dp.vivo) lista.push(dp);
+    for (const cr of this.carretas) if (cr.vivo) lista.push(cr);
     for (const mr of this.murallas) if (mr.vivo) lista.push(mr);
     for (const pt of this.portones) if (pt.vivo) lista.push(pt);
     for (const a of this.aldeanos) if (a.vivo) lista.push(a);
@@ -4661,12 +5183,14 @@ export class GestorEntidades {
         }
       };
 
-      mejorarHp(this.centroUrbano);
+      for (const tc of this.centrosUrbanosJugador) mejorarHp(tc);
       for (const c of this.cuarteles) mejorarHp(c);
       for (const f of this.fabricas) mejorarHp(f);
       for (const h of this.hangares) mejorarHp(h);
       for (const u of this.universidades) mejorarHp(u);
       for (const t of this.torres) mejorarHp(t);
+      for (const v of this.viviendas) mejorarHp(v);
+      for (const dp of this.depositos) mejorarHp(dp);
       for (const mr of this.murallas) mejorarHp(mr);
       for (const pt of this.portones) mejorarHp(pt);
       for (const m of this.unidadesMilitares) mejorarHp(m);
@@ -4697,8 +5221,20 @@ export class GestorEntidades {
       this.crearPulsoImpacto(edificio.posicion, colorPulso, 5.2, 1.15);
     };
 
-    if (this.centroUrbano?.vivo) {
-      alternarModelos(this.centroUrbano);
+    for (const tc of this.centrosUrbanosJugador) {
+      if (tc.vivo) alternarModelos(tc);
+    }
+
+    for (const v of this.viviendas) {
+      if (v.bando === 'jugador' && v.vivo) alternarModelos(v);
+    }
+
+    for (const dp of this.depositos) {
+      if (dp.bando === 'jugador' && dp.vivo) alternarModelos(dp);
+    }
+
+    for (const cr of this.carretas) {
+      if (cr.bando === 'jugador' && cr.vivo) alternarModelos(cr);
     }
 
     for (const cuartel of this.cuarteles) {
@@ -5339,7 +5875,7 @@ export class GestorEntidades {
    */
   actualizarVisuales(dt, tiempoTotal) {
     // Centros Urbanos
-    for (const tc of [this.centroUrbano, this.centroUrbanoEnemigo]) {
+    for (const tc of [...this.centrosUrbanosJugador, this.centroUrbanoEnemigo]) {
       if (!tc || !tc.vivo) continue;
 
       if (tc.animacionEvolucion > 0 && tc.modeloEpoca2) {

@@ -618,7 +618,11 @@ export class SistemaCombate {
       if (esTcEnemigo) {
         this.partidaTerminada = true;
         this.alTerminarPartida?.('victoria');
-      } else if (esTcJugador) {
+      } else if (
+        objetivo.tipo === 'centro_urbano' &&
+        objetivo.bando === 'jugador' &&
+        !this.gestorEntidades.centrosUrbanosJugador.some((tc) => tc.vivo)
+      ) {
         this.partidaTerminada = true;
         this.alTerminarPartida?.('derrota');
       } else if (objetivo.esEdificio) {
